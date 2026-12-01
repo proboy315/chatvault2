@@ -1,0 +1,1013 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProBoy Secret Vault</title>
+<style>
+:root{
+  --bg:#1b1b21;
+  --sd:#0a0a0d;
+  --sl:#28282f;
+  --txt:#e8e8ee;
+  --mut:#84848f;
+  --dim:#56565f;
+  --cy:#00d4ff;
+  --pu:#7e00ff;
+  --r:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%}
+body{
+  font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  background:var(--bg);
+  color:var(--txt);
+  padding:24px 16px;
+  display:flex;justify-content:center;
+  -webkit-font-smoothing:antialiased;
+}
+svg.ic{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+svg.ic-lg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+.app{
+  width:min(780px,100%);
+  background:var(--bg);
+  border-radius:22px;
+  padding:28px;
+  box-shadow:
+    18px 18px 40px var(--sd),
+    -18px -18px 40px var(--sl);
+  height:fit-content;
+}
+
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+.brand-icon{
+  width:38px;height:38px;border-radius:12px;
+  background:linear-gradient(135deg,var(--cy),var(--pu));
+  display:grid;place-items:center;color:#fff;
+  box-shadow:0 4px 14px rgba(0,212,255,0.25),inset 0 1px 0 rgba(255,255,255,0.25);
+}
+.brand-icon svg{width:20px;height:20px}
+h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.3px}
+.sub{color:var(--mut);margin:6px 0 24px;font-size:13px;line-height:1.5}
+
+/* tabs */
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px;border-radius:14px;
+  background:var(--bg);box-shadow:inset 5px 5px 10px var(--sd),inset -5px -5px 10px var(--sl);
+  margin-bottom:16px}
+.tabs button{
+  border:0;background:transparent;color:var(--mut);padding:12px;border-radius:10px;
+  font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px;transition:.2s;
+}
+.tabs button.active{
+  background:var(--bg);color:var(--txt);
+  box-shadow:4px 4px 8px var(--sd),-4px -4px 8px var(--sl);
+}
+.subtabs{display:flex;gap:8px;margin-bottom:22px}
+.subtabs button{
+  flex:1;border:0;background:var(--bg);color:var(--mut);padding:10px 14px;border-radius:10px;
+  font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:6px;transition:.2s;
+  box-shadow:3px 3px 6px var(--sd),-3px -3px 6px var(--sl);
+}
+.subtabs button:hover{color:var(--txt)}
+.subtabs button.active{
+  background:linear-gradient(135deg,rgba(0,212,255,0.15),rgba(126,0,255,0.15));
+  color:#fff;box-shadow:inset 3px 3px 6px var(--sd),inset -3px -3px 6px var(--sl);
+}
+
+/* panels */
+.panel{display:flex;flex-direction:column;gap:16px}
+.hidden{display:none!important}
+.field{display:flex;flex-direction:column;gap:8px}
+.field label{font-size:12px;color:var(--mut);font-weight:500;letter-spacing:.2px;text-transform:uppercase}
+textarea,input[type=text],input[type=password]{
+  width:100%;background:var(--bg);color:var(--txt);border:0;outline:0;
+  padding:14px 16px;border-radius:12px;font-family:inherit;font-size:14px;line-height:1.5;
+  box-shadow:inset 5px 5px 10px var(--sd),inset -5px -5px 10px var(--sl);
+  transition:box-shadow .25s;
+}
+textarea{min-height:130px;resize:vertical}
+textarea:focus,input:focus{
+  box-shadow:inset 5px 5px 10px var(--sd),inset -5px -5px 10px var(--sl),
+    0 0 0 2px rgba(0,212,255,0.35);
+}
+textarea::placeholder,input::placeholder{color:var(--dim)}
+
+/* file drop */
+.drop{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  padding:26px 18px;border-radius:14px;cursor:pointer;
+  background:var(--bg);color:var(--mut);text-align:center;font-size:13px;
+  box-shadow:inset 5px 5px 10px var(--sd),inset -5px -5px 10px var(--sl);
+  transition:.25s;
+}
+.drop:hover{color:var(--txt)}
+.drop.has-file{color:var(--cy)}
+.drop input{display:none}
+.drop .fname{word-break:break-all;max-width:100%;font-size:12px;color:var(--txt)}
+.drop .fname.empty{color:var(--mut)}
+
+/* buttons */
+.btn{
+  border:0;padding:14px 20px;border-radius:12px;
+  background:var(--bg);color:var(--txt);
+  font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  box-shadow:5px 5px 12px var(--sd),-5px -5px 12px var(--sl);
+  transition:transform .15s,box-shadow .2s;
+  white-space:nowrap;
+}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(1px);box-shadow:inset 4px 4px 8px var(--sd),inset -4px -4px 8px var(--sl)}
+.btn.primary{
+  background:linear-gradient(135deg,var(--cy),var(--pu));color:#fff;
+  box-shadow:5px 5px 14px var(--sd),-5px -5px 14px var(--sl),0 8px 24px rgba(0,212,255,0.2);
+}
+.btn.primary:hover{box-shadow:5px 5px 14px var(--sd),-5px -5px 14px var(--sl),0 10px 30px rgba(0,212,255,0.35)}
+.btn.sm{padding:9px 13px;font-size:12px}
+.btn.danger:hover{color:#ff8e8e}
+.btn[disabled]{opacity:.5;cursor:not-allowed;transform:none}
+.btn .spin{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.btn-row{display:flex;gap:10px;flex-wrap:wrap}
+.btn-row .btn{flex:1;min-width:110px}
+
+/* status / result */
+.status{
+  display:none;padding:12px 14px;border-radius:10px;font-size:13px;
+  background:var(--bg);color:var(--mut);line-height:1.5;
+  box-shadow:inset 3px 3px 8px var(--sd),inset -3px -3px 8px var(--sl);
+  border-left:3px solid var(--cy);
+}
+.status.err{border-left-color:#ff5c5c;color:#ffb8b8}
+.status.ok{border-left-color:#4ade80;color:#b8ffc9}
+
+.result{
+  display:none;padding:18px;border-radius:14px;background:var(--bg);
+  box-shadow:6px 6px 16px var(--sd),-6px -6px 16px var(--sl);
+}
+.result.show{display:block;animation:fadeIn .35s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes fadeIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.result-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px}
+.result-head h3{margin:0;font-size:13px;color:var(--cy);display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:.3px;text-transform:uppercase}
+.chip{display:inline-block;font-size:10px;padding:3px 9px;border-radius:6px;
+  background:rgba(0,212,255,0.12);color:var(--cy);font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+.chip.pu{background:rgba(126,0,255,0.15);color:#b98cff}
+.chip.gr{background:rgba(74,222,128,0.12);color:#7dffb0}
+
+img.preview{max-width:100%;max-height:340px;border-radius:12px;display:block;margin:0 auto 14px;
+  box-shadow:6px 6px 16px var(--sd),-6px -6px 16px var(--sl)}
+
+a.btn{text-decoration:none;color:#fff}
+a.btn.ghost{color:var(--txt)}
+
+.note{margin-top:22px;padding-top:18px;border-top:1px solid rgba(255,255,255,0.04);
+  font-size:12px;color:var(--dim);line-height:1.7}
+.note b{color:var(--mut);font-weight:600}
+.note .row{display:flex;gap:10px;align-items:flex-start;margin-bottom:8px}
+.note svg{margin-top:2px;color:var(--cy);opacity:.8}
+
+/* history */
+.hist{margin-top:26px;padding-top:22px;border-top:1px solid rgba(255,255,255,0.04)}
+.hist-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:10px;flex-wrap:wrap}
+.hist-head h2{margin:0;font-size:15px;display:flex;align-items:center;gap:8px;font-weight:600}
+.cnt{background:rgba(0,212,255,0.12);color:var(--cy);font-size:11px;padding:2px 9px;border-radius:10px;font-weight:700;min-width:22px;text-align:center}
+.hist-actions{display:flex;gap:8px}
+.hist-list{display:flex;flex-direction:column;gap:12px}
+.hist-item{
+  background:var(--bg);padding:14px;border-radius:12px;
+  box-shadow:5px 5px 12px var(--sd),-5px -5px 12px var(--sl);
+  animation:fadeIn .3s ease;
+}
+.hist-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.hist-tag{font-size:10px;padding:3px 9px;border-radius:6px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
+.hist-time{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+.hist-row{display:flex;gap:10px;font-size:12px;margin-top:6px;align-items:baseline}
+.hist-row b{color:var(--dim);font-weight:500;min-width:56px;flex-shrink:0;font-size:11px;text-transform:uppercase;letter-spacing:.3px}
+.hist-row span{color:#c8c8d2;word-break:break-all;flex:1;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:11.5px;line-height:1.5}
+.hist-btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.hist-btns button{
+  padding:7px 11px;font-size:11px;border:0;border-radius:8px;cursor:pointer;
+  background:var(--bg);color:var(--mut);font-family:inherit;font-weight:500;
+  display:inline-flex;align-items:center;gap:6px;
+  box-shadow:3px 3px 6px var(--sd),-3px -3px 6px var(--sl);
+  transition:.15s;
+}
+.hist-btns button:hover{color:var(--txt);transform:translateY(-1px)}
+.hist-btns button:active{transform:translateY(1px);box-shadow:inset 2px 2px 4px var(--sd),inset -2px -2px 4px var(--sl)}
+.hist-btns button.del:hover{color:#ff8e8e}
+.hist-empty{text-align:center;padding:28px 16px;color:var(--dim);font-size:13px;
+  border-radius:12px;box-shadow:inset 4px 4px 10px var(--sd),inset -4px -4px 10px var(--sl)}
+
+/* toast */
+.toast{
+  position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(120%);
+  background:#2a2a35;color:#fff;padding:12px 20px;border-radius:12px;font-size:13px;font-weight:500;
+  box-shadow:0 10px 30px rgba(0,0,0,0.5);z-index:999;pointer-events:none;
+  transition:transform .35s cubic-bezier(.2,.9,.3,1.2);
+  display:flex;align-items:center;gap:10px;
+}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.toast svg{color:var(--cy)}
+
+@media(max-width:640px){
+  .app{padding:20px}
+  h1{font-size:19px}
+  .brand-icon{width:34px;height:34px}
+  .btn-row .btn{min-width:0}
+}
+</style>
+</head>
+<body>
+
+<!-- icon sprite -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+</svg>
+
+<main class="app">
+  <div class="brand">
+    <div class="brand-icon"><svg><use href="#i-shield"/></svg></div>
+    <h1>ProBoy Secret Vault</h1>
+  </div>
+  <p class="sub">Encrypt text or hide secrets inside images. AES-256-GCM authenticated.</p>
+
+  <div class="tabs">
+    <button id="tabEnc" class="active"><svg class="ic"><use href="#i-lock"/></svg>Encrypt</button>
+    <button id="tabDec"><svg class="ic"><use href="#i-unlock"/></svg>Decrypt</button>
+  </div>
+
+  <!-- ============ ENCRYPT ============ -->
+  <section id="pEnc">
+    <div class="subtabs">
+      <button id="encSubText" class="active"><svg class="ic"><use href="#i-file"/></svg>Text</button>
+      <button id="encSubImg"><svg class="ic"><use href="#i-image"/></svg>Image</button>
+    </div>
+
+    <div id="encTextPanel" class="panel">
+      <div class="field">
+        <label>Secret message</label>
+        <textarea id="encTextMsg" placeholder="Type the message you want to protect..."></textarea>
+      </div>
+      <div class="field">
+        <label>Secret key</label>
+        <input id="encTextKey" type="password" placeholder="Enter a strong passphrase">
+      </div>
+      <button class="btn primary" id="encTextBtn">
+        <svg class="ic"><use href="#i-lock"/></svg><span>Encrypt Text</span>
+      </button>
+      <div class="status" id="encTextStatus"></div>
+      <div class="result" id="encTextResult">
+        <div class="result-head">
+          <h3><svg class="ic"><use href="#i-lock"/></svg>Encrypted Output</h3>
+          <span class="chip">AES-256-GCM</span>
+        </div>
+        <textarea id="encTextOut" readonly></textarea>
+        <div class="btn-row" style="margin-top:12px">
+          <button class="btn sm" id="encTextCopy"><svg class="ic"><use href="#i-copy"/></svg>Copy</button>
+          <button class="btn sm" id="encTextDl"><svg class="ic"><use href="#i-download"/></svg>Download</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="encImgPanel" class="panel hidden">
+      <div class="field">
+        <label>Secret message</label>
+        <textarea id="encImgMsg" placeholder="What do you want to hide inside the image?"></textarea>
+      </div>
+      <div class="field">
+        <label>Secret key</label>
+        <input id="encImgKey" type="password" placeholder="Enter a strong passphrase">
+      </div>
+      <label class="drop" id="encImgDrop">
+        <input type="file" id="encImgFile" accept="image/png,image/jpeg">
+        <svg class="ic-lg"><use href="#i-upload"/></svg>
+        <span class="fname empty" id="encImgName">Click to select an image</span>
+        <span style="font-size:11px;color:var(--dim)">PNG or JPEG</span>
+      </label>
+      <button class="btn primary" id="encImgBtn">
+        <svg class="ic"><use href="#i-lock"/></svg><span>Encrypt &amp; Embed</span>
+      </button>
+      <div class="status" id="encImgStatus"></div>
+      <div class="result" id="encImgResult">
+        <div class="result-head">
+          <h3><svg class="ic"><use href="#i-image"/></svg>Protected Image</h3>
+          <span class="chip">Stego</span>
+        </div>
+        <img id="encImgPreview" class="preview">
+        <a id="encImgDl" class="btn primary" download>
+          <svg class="ic"><use href="#i-download"/></svg>Download
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ DECRYPT ============ -->
+  <section id="pDec" class="hidden">
+    <div class="subtabs">
+      <button id="decSubText" class="active"><svg class="ic"><use href="#i-file"/></svg>Text</button>
+      <button id="decSubImg"><svg class="ic"><use href="#i-image"/></svg>Image</button>
+    </div>
+
+    <div id="decTextPanel" class="panel">
+      <div class="field">
+        <label>Encrypted text</label>
+        <textarea id="decTextIn" placeholder="Paste the ciphertext here..."></textarea>
+      </div>
+      <div class="field">
+        <label>Secret key</label>
+        <input id="decTextKey" type="password" placeholder="Same key used for encryption">
+      </div>
+      <button class="btn primary" id="decTextBtn">
+        <svg class="ic"><use href="#i-unlock"/></svg><span>Decrypt Text</span>
+      </button>
+      <div class="status" id="decTextStatus"></div>
+      <div class="result" id="decTextResult">
+        <div class="result-head">
+          <h3><svg class="ic"><use href="#i-file"/></svg>Decrypted Message</h3>
+          <span class="chip gr">Editable</span>
+        </div>
+        <textarea id="decTextOut" placeholder="Decrypted message appears here — you can edit it"></textarea>
+        <div class="btn-row" style="margin-top:12px">
+          <button class="btn sm" id="decTextCopy"><svg class="ic"><use href="#i-copy"/></svg>Copy</button>
+          <button class="btn sm primary" id="decTextRe"><svg class="ic"><use href="#i-refresh"/></svg>Re-encrypt</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="decImgPanel" class="panel hidden">
+      <label class="drop" id="decImgDrop">
+        <input type="file" id="decImgFile" accept="image/png,image/jpeg">
+        <svg class="ic-lg"><use href="#i-upload"/></svg>
+        <span class="fname empty" id="decImgName">Click to select a protected image</span>
+        <span style="font-size:11px;color:var(--dim)">PNG or JPEG</span>
+      </label>
+      <div class="field">
+        <label>Secret key</label>
+        <input id="decImgKey" type="password" placeholder="Same key used for embedding">
+      </div>
+      <button class="btn primary" id="decImgBtn">
+        <svg class="ic"><use href="#i-unlock"/></svg><span>Decrypt Image</span>
+      </button>
+      <div class="status" id="decImgStatus"></div>
+      <div class="result" id="decImgResult">
+        <div class="result-head">
+          <h3><svg class="ic"><use href="#i-key"/></svg>Hidden Message</h3>
+          <span class="chip gr">Editable</span>
+        </div>
+        <textarea id="decImgOut" placeholder="Hidden message appears here — you can edit it"></textarea>
+        <div class="btn-row" style="margin-top:12px">
+          <button class="btn sm" id="decImgCopy"><svg class="ic"><use href="#i-copy"/></svg>Copy</button>
+          <button class="btn sm primary" id="decImgRe"><svg class="ic"><use href="#i-refresh"/></svg>Re-embed</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="note">
+    <div class="row"><svg class="ic"><use href="#i-shield"/></svg><span><b>Crypto:</b> AES-256-GCM with PBKDF2 (250k iters, SHA-256). Authenticated — tampering is detected.</span></div>
+    <div class="row"><svg class="ic"><use href="#i-image"/></svg><span><b>Stego:</b> Payload lives in a PNG custom chunk / JPEG APP15 segment. Visible pixels never change.</span></div>
+    <div class="row"><svg class="ic"><use href="#i-clock"/></svg><span><b>History:</b> Saved in your browser only. Use private mode on shared devices.</span></div>
+    <div class="row"><svg class="ic"><use href="#i-alert"/></svg><span><b>Note:</b> Don't re-save, resize, or optimize the protected image with tools that strip metadata. Prefer PNG.</span></div>
+  </div>
+
+  <!-- ============ HISTORY ============ -->
+  <div class="hist">
+    <div class="hist-head">
+      <h2><svg class="ic"><use href="#i-clock"/></svg>History <span class="cnt" id="histCnt">0</span></h2>
+      <div class="hist-actions">
+        <button class="btn sm" id="histToggle"><svg class="ic"><use href="#i-eye"/></svg>Hide</button>
+        <button class="btn sm danger" id="histClear"><svg class="ic"><use href="#i-trash"/></svg>Clear</button>
+      </div>
+    </div>
+    <div id="histBody">
+      <div class="hist-list" id="histList"></div>
+      <div class="hist-empty" id="histEmpty">Nothing here yet. Encrypt or decrypt something and it'll show up.</div>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast"><svg class="ic"><use href="#i-check"/></svg><span id="toastMsg"></span></div>
+
+<script>
+"use strict";
+
+const MAGIC = new TextEncoder().encode("PROBOY_STEGO_V1");
+const PNG_SIG = new Uint8Array([137,80,78,71,13,10,26,10]);
+const PBSC = new TextEncoder().encode("pBSC");
+const TXT_PREFIX = "PROBOY-TXT-V1:";
+const HK = "pb_vault_history_v2";
+const HMAX = 50;
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls) => { const n = document.createElement(tag); if(cls) n.className = cls; return n; };
+
+/* ---------- tiny helpers ---------- */
+const show = e => e.classList.add("show");
+const hide = e => e.classList.remove("show");
+const icon = (name, size=12) => `<svg class="ic" style="width:${size}px;height:${size}px"><use href="#i-${name}"/></svg>`;
+
+function status(e, msg, kind){
+  e.style.display = "block";
+  e.textContent = msg;
+  e.className = "status" + (kind ? " " + kind : "");
+}
+
+function toast(msg, ok=true){
+  const t = $("toast");
+  $("toastMsg").textContent = msg;
+  t.querySelector("use").setAttribute("href", ok ? "#i-check" : "#i-alert");
+  t.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+function concat(...arrs){
+  let n = 0;
+  for(const a of arrs) n += a.length;
+  const out = new Uint8Array(n);
+  let p = 0;
+  for(const a of arrs){ out.set(a, p); p += a.length; }
+  return out;
+}
+const u32 = n => new Uint8Array([(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255]);
+const readU32 = (a,o) => (((a[o]<<24)>>>0)|(a[o+1]<<16)|(a[o+2]<<8)|a[o+3])>>>0;
+
+function same(a,b){
+  if(a.length !== b.length) return false;
+  for(let i = 0; i < a.length; i++) if(a[i] !== b[i]) return false;
+  return true;
+}
+
+function b64enc(bytes){
+  let s = "";
+  const C = 0x8000;
+  for(let i = 0; i < bytes.length; i += C){
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i+C));
+  }
+  return btoa(s);
+}
+function b64dec(str){
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function esc(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ---------- crypto ---------- */
+async function deriveKey(pass, salt){
+  const base = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]
+  );
+  return crypto.subtle.deriveKey(
+    { name:"PBKDF2", salt, iterations:250000, hash:"SHA-256" },
+    base,
+    { name:"AES-GCM", length:256 },
+    false,
+    ["encrypt","decrypt"]
+  );
+}
+
+async function seal(text, pass){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(pass, salt);
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    { name:"AES-GCM", iv }, key, new TextEncoder().encode(text)
+  ));
+  return concat(MAGIC, new Uint8Array([1]), salt, iv, ct);
+}
+
+async function open(payload, pass){
+  const min = MAGIC.length + 1 + 16 + 12 + 16;
+  if(payload.length < min || !same(payload.subarray(0, MAGIC.length), MAGIC))
+    throw new Error("No ProBoy payload found.");
+  let p = MAGIC.length + 1;
+  const salt = payload.subarray(p, p+16); p += 16;
+  const iv = payload.subarray(p, p+12); p += 12;
+  const ct = payload.subarray(p);
+  const key = await deriveKey(pass, salt);
+  const pt = await crypto.subtle.decrypt({ name:"AES-GCM", iv }, key, ct);
+  return new TextDecoder().decode(pt);
+}
+
+/* ---------- png ---------- */
+let crcTable = null;
+function crc32(buf){
+  if(!crcTable){
+    crcTable = new Uint32Array(256);
+    for(let n = 0; n < 256; n++){
+      let c = n;
+      for(let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let c = 0xffffffff;
+  for(let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data){
+  const body = concat(type, data);
+  return concat(u32(data.length), body, u32(crc32(body)));
+}
+function pngEmbed(buf, payload){
+  if(!same(buf.subarray(0, 8), PNG_SIG)) throw new Error("Not a PNG.");
+  let p = 8, iend = -1;
+  const IEND = new TextEncoder().encode("IEND");
+  while(p + 12 <= buf.length){
+    const len = readU32(buf, p);
+    if(same(buf.subarray(p+4, p+8), IEND)){ iend = p; break; }
+    p += 12 + len;
+  }
+  if(iend < 0) throw new Error("Broken PNG (no IEND).");
+  return concat(buf.subarray(0, iend), pngChunk(PBSC, payload), buf.subarray(iend));
+}
+function pngExtract(buf){
+  if(!same(buf.subarray(0, 8), PNG_SIG)) throw new Error("Not a PNG.");
+  let p = 8;
+  while(p + 12 <= buf.length){
+    const len = readU32(buf, p);
+    const type = buf.subarray(p+4, p+8);
+    if(same(type, PBSC)) return buf.subarray(p+8, p+8+len);
+    p += 12 + len;
+  }
+  throw new Error("No hidden payload in this PNG.");
+}
+function pngStrip(buf){
+  const parts = [buf.subarray(0, 8)];
+  let p = 8;
+  while(p + 12 <= buf.length){
+    const len = readU32(buf, p);
+    const type = buf.subarray(p+4, p+8);
+    const sz = 12 + len;
+    if(!same(type, PBSC)) parts.push(buf.subarray(p, p + sz));
+    p += sz;
+  }
+  return concat(...parts);
+}
+
+/* ---------- jpeg ---------- */
+const isJpg = b => b.length > 2 && b[0] === 0xff && b[1] === 0xd8;
+
+function jpgEmbed(buf, payload){
+  if(!isJpg(buf)) throw new Error("Not a JPEG.");
+  const len = payload.length + 2;
+  if(len > 0xffff) throw new Error("Message too big for JPEG. Try PNG.");
+  const marker = concat(new Uint8Array([0xff,0xef,(len>>>8)&255,len&255]), payload);
+  return concat(buf.subarray(0, 2), marker, buf.subarray(2));
+}
+function jpgExtract(buf){
+  if(!isJpg(buf)) throw new Error("Not a JPEG.");
+  let p = 2;
+  while(p + 4 <= buf.length && buf[p] === 0xff){
+    const m = buf[p+1];
+    if(m === 0xda || m === 0xd9) break;
+    if(m === 0xef){
+      const len = (buf[p+2]<<8) | buf[p+3];
+      const data = buf.subarray(p+4, p+2+len);
+      if(data.length >= MAGIC.length && same(data.subarray(0, MAGIC.length), MAGIC)) return data;
+    }
+    if(m === 0xd8 || (m >= 0xd0 && m <= 0xd7)){ p += 2; continue; }
+    const len = (buf[p+2]<<8) | buf[p+3];
+    if(!len) break;
+    p += 2 + len;
+  }
+  throw new Error("No hidden payload in this JPEG.");
+}
+function jpgStrip(buf){
+  const parts = [buf.subarray(0, 2)];
+  let p = 2;
+  while(p + 4 <= buf.length && buf[p] === 0xff){
+    const m = buf[p+1];
+    if(m === 0xda || m === 0xd9){ parts.push(buf.subarray(p)); break; }
+    if(m === 0xef){
+      const len = (buf[p+2]<<8) | buf[p+3];
+      const data = buf.subarray(p+4, p+2+len);
+      if(data.length >= MAGIC.length && same(data.subarray(0, MAGIC.length), MAGIC)){
+        p += 2 + len; continue;
+      }
+    }
+    if(m === 0xd8 || (m >= 0xd0 && m <= 0xd7)){
+      parts.push(buf.subarray(p, p+2)); p += 2; continue;
+    }
+    const len = (buf[p+2]<<8) | buf[p+3];
+    if(!len){ parts.push(buf.subarray(p)); break; }
+    parts.push(buf.subarray(p, p + 2 + len));
+    p += 2 + len;
+  }
+  return concat(...parts);
+}
+
+function sniffMime(buf){
+  if(same(buf.subarray(0, 8), PNG_SIG)) return "image/png";
+  if(isJpg(buf)) return "image/jpeg";
+  return null;
+}
+
+/* ---------- ui plumbing ---------- */
+function switchMain(name){
+  const isEnc = name === "enc";
+  $("tabEnc").classList.toggle("active", isEnc);
+  $("tabDec").classList.toggle("active", !isEnc);
+  $("pEnc").classList.toggle("hidden", !isEnc);
+  $("pDec").classList.toggle("hidden", isEnc);
+}
+$("tabEnc").onclick = () => switchMain("enc");
+$("tabDec").onclick = () => switchMain("dec");
+
+function encSub(name){
+  const t = name === "text";
+  $("encSubText").classList.toggle("active", t);
+  $("encSubImg").classList.toggle("active", !t);
+  $("encTextPanel").classList.toggle("hidden", !t);
+  $("encImgPanel").classList.toggle("hidden", t);
+}
+$("encSubText").onclick = () => encSub("text");
+$("encSubImg").onclick = () => encSub("img");
+
+function decSub(name){
+  const t = name === "text";
+  $("decSubText").classList.toggle("active", t);
+  $("decSubImg").classList.toggle("active", !t);
+  $("decTextPanel").classList.toggle("hidden", !t);
+  $("decImgPanel").classList.toggle("hidden", t);
+}
+$("decSubText").onclick = () => decSub("text");
+$("decSubImg").onclick = () => decSub("img");
+
+/* file drop handling */
+function bindDrop(inputId, nameId, dropId){
+  const inp = $(inputId), nameEl = $(nameId), dropEl = $(dropId);
+  inp.onchange = () => {
+    const f = inp.files[0];
+    if(f){
+      nameEl.textContent = f.name;
+      nameEl.classList.remove("empty");
+      dropEl.classList.add("has-file");
+    } else {
+      nameEl.textContent = nameEl.dataset.ph || nameEl.textContent;
+      nameEl.classList.add("empty");
+      dropEl.classList.remove("has-file");
+    }
+  };
+}
+$("encImgName").dataset.ph = "Click to select an image";
+$("decImgName").dataset.ph = "Click to select a protected image";
+bindDrop("encImgFile", "encImgName", "encImgDrop");
+bindDrop("decImgFile", "decImgName", "decImgDrop");
+
+/* copy */
+async function copy(txt, btn){
+  if(!txt){ toast("Nothing to copy", false); return; }
+  try{
+    await navigator.clipboard.writeText(txt);
+    if(btn){
+      const old = btn.innerHTML;
+      btn.innerHTML = icon("check") + "Copied";
+      setTimeout(() => btn.innerHTML = old, 1400);
+    } else {
+      toast("Copied to clipboard");
+    }
+  }catch{ toast("Copy failed", false); }
+}
+
+/* loading state on button */
+function busy(btn, on, label){
+  if(on){
+    btn._html = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<svg class="ic spin"><use href="#i-refresh"/></svg><span>${label || "Working..."}</span>`;
+  } else {
+    btn.disabled = false;
+    if(btn._html) btn.innerHTML = btn._html;
+  }
+}
+
+/* ---------- history ---------- */
+const TAG = {
+  "text-encrypt":{ t:"Text · Encrypted", c:"#00d4ff" },
+  "text-decrypt":{ t:"Text · Decrypted", c:"#b98cff" },
+  "image-encrypt":{ t:"Image · Encrypted", c:"#00d4ff" },
+  "image-decrypt":{ t:"Image · Decrypted", c:"#b98cff" }
+};
+const rgba = (hex, a) => {
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+};
+
+function load(){
+  try { return JSON.parse(localStorage.getItem(HK) || "[]"); }
+  catch { return []; }
+}
+function save(list){
+  try { localStorage.setItem(HK, JSON.stringify(list)); }
+  catch { toast("Storage full — clear some history", false); }
+}
+function push(entry){
+  const list = load();
+  entry.id = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+  entry.time = Date.now();
+  list.unshift(entry);
+  if(list.length > HMAX) list.length = HMAX;
+  save(list);
+  drawHist();
+}
+function drop(id){
+  save(load().filter(x => x.id !== id));
+  drawHist();
+}
+
+function drawHist(){
+  const list = load();
+  const box = $("histList");
+  $("histCnt").textContent = list.length;
+  box.innerHTML = "";
+  $("histEmpty").style.display = list.length ? "none" : "block";
+
+  for(const it of list){
+    const meta = TAG[it.type] || { t:it.type, c:"#888" };
+    const time = new Date(it.time).toLocaleString();
+    const node = el("div", "hist-item");
+
+    let rows = "";
+    if(it.filename) rows += `<div class="hist-row"><b>File</b><span>${esc(it.filename)}</span></div>`;
+    if(it.input) rows += `<div class="hist-row"><b>${it.type.includes("encrypt") ? "Message" : "Input"}</b><span>${esc(it.input)}</span></div>`;
+    if(it.key) rows += `<div class="hist-row"><b>Key</b><span>${esc(it.key)}</span></div>`;
+    if(it.output) rows += `<div class="hist-row"><b>${it.type.includes("encrypt") ? "Output" : "Result"}</b><span>${esc(it.output)}</span></div>`;
+
+    node.innerHTML = `
+      <div class="hist-top">
+        <span class="hist-tag" style="background:${rgba(meta.c,0.14)};color:${meta.c}">${meta.t}</span>
+        <span class="hist-time">${time}</span>
+      </div>
+      ${rows}
+      <div class="hist-btns">
+        <button data-a="load" data-i="${it.id}">${icon("folder")}Load</button>
+        <button data-a="copy" data-i="${it.id}">${icon("copy")}Copy</button>
+        <button class="del" data-a="del" data-i="${it.id}">${icon("trash")}Delete</button>
+      </div>`;
+    box.appendChild(node);
+  }
+
+  box.querySelectorAll("button[data-a]").forEach(b => {
+    b.onclick = () => histAction(b.dataset.a, b.dataset.i);
+  });
+}
+
+function histAction(act, id){
+  const it = load().find(x => x.id === id);
+  if(!it) return;
+
+  if(act === "del"){
+    if(confirm("Delete this entry?")) drop(id);
+    return;
+  }
+  if(act === "copy"){
+    copy(it.output || it.input || "");
+    return;
+  }
+  if(act === "load"){
+    const isEnc = it.type.includes("encrypt");
+    const isText = it.type.startsWith("text");
+    switchMain(isEnc ? "enc" : "dec");
+    if(isEnc){
+      encSub(isText ? "text" : "img");
+      if(isText){
+        $("encTextMsg").value = it.input || "";
+        $("encTextKey").value = it.key || "";
+        if(it.output){ $("encTextOut").value = it.output; show($("encTextResult")); }
+      } else {
+        $("encImgMsg").value = it.input || "";
+        $("encImgKey").value = it.key || "";
+      }
+    } else {
+      decSub(isText ? "text" : "img");
+      if(isText){
+        $("decTextIn").value = it.input || "";
+        $("decTextKey").value = it.key || "";
+        if(it.output){ $("decTextOut").value = it.output; show($("decTextResult")); }
+      } else {
+        $("decImgKey").value = it.key || "";
+        if(it.output){ $("decImgOut").value = it.output; show($("decImgResult")); }
+      }
+    }
+    window.scrollTo({ top:0, behavior:"smooth" });
+    toast("Entry loaded");
+  }
+}
+
+$("histClear").onclick = () => {
+  if(!confirm("Clear all history? This can't be undone.")) return;
+  localStorage.removeItem(HK);
+  drawHist();
+  toast("History cleared");
+};
+$("histToggle").onclick = () => {
+  const body = $("histBody");
+  const hidden = body.style.display === "none";
+  body.style.display = hidden ? "block" : "none";
+  $("histToggle").innerHTML = hidden
+    ? icon("eye-off") + "Hide"
+    : icon("eye") + "Show";
+};
+
+/* ---------- encrypt: text ---------- */
+$("encTextBtn").onclick = async () => {
+  const btn = $("encTextBtn");
+  try{
+    const msg = $("encTextMsg").value;
+    const key = $("encTextKey").value;
+    if(!msg) throw new Error("Message is empty.");
+    if(!key) throw new Error("Secret key is required.");
+    busy(btn, true, "Encrypting...");
+    hide($("encTextResult"));
+
+    const payload = await seal(msg, key);
+    const out = TXT_PREFIX + b64enc(payload);
+    $("encTextOut").value = out;
+    show($("encTextResult"));
+    status($("encTextStatus"), "Encrypted. Copy the text and share safely.", "ok");
+    push({ type:"text-encrypt", input:msg, key, output:out });
+  }catch(e){
+    status($("encTextStatus"), e.message, "err");
+  }finally{ busy(btn, false); }
+};
+$("encTextCopy").onclick = () => copy($("encTextOut").value, $("encTextCopy"));
+$("encTextDl").onclick = () => {
+  const txt = $("encTextOut").value;
+  if(!txt){ toast("Nothing to download", false); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([txt], { type:"text/plain" }));
+  a.download = "encrypted-message.txt";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+/* ---------- encrypt: image ---------- */
+$("encImgBtn").onclick = async () => {
+  const btn = $("encImgBtn");
+  try{
+    const msg = $("encImgMsg").value;
+    const key = $("encImgKey").value;
+    const file = $("encImgFile").files[0];
+    if(!msg) throw new Error("Message is empty.");
+    if(!key) throw new Error("Secret key is required.");
+    if(!file) throw new Error("Pick an image first.");
+
+    const src = new Uint8Array(await file.arrayBuffer());
+    const mime = sniffMime(src);
+    if(!mime) throw new Error("Only PNG and JPEG are supported.");
+
+    busy(btn, true, "Embedding...");
+    hide($("encImgResult"));
+
+    const payload = await seal(msg, key);
+    const out = mime === "image/png" ? pngEmbed(src, payload) : jpgEmbed(src, payload);
+    const url = URL.createObjectURL(new Blob([out], { type: mime }));
+
+    $("encImgPreview").src = url;
+    $("encImgDl").href = url;
+    $("encImgDl").download = file.name;
+    show($("encImgResult"));
+    status($("encImgStatus"), "Done. Visible pixels are unchanged.", "ok");
+    push({ type:"image-encrypt", filename:file.name, input:msg, key });
+  }catch(e){
+    status($("encImgStatus"), e.message, "err");
+  }finally{ busy(btn, false); }
+};
+
+/* ---------- decrypt: text ---------- */
+$("decTextBtn").onclick = async () => {
+  const btn = $("decTextBtn");
+  try{
+    const raw = $("decTextIn").value.trim();
+    const key = $("decTextKey").value;
+    if(!raw) throw new Error("Paste the ciphertext first.");
+    if(!key) throw new Error("Secret key is required.");
+    if(!raw.startsWith(TXT_PREFIX)) throw new Error("Wrong format. Expected " + TXT_PREFIX);
+
+    busy(btn, true, "Decrypting...");
+    hide($("decTextResult"));
+
+    const text = await open(b64dec(raw.slice(TXT_PREFIX.length)), key);
+    $("decTextOut").value = text;
+    show($("decTextResult"));
+    status($("decTextStatus"), "Decrypted. You can edit it and re-encrypt.", "ok");
+    push({ type:"text-decrypt", input:raw, key, output:text });
+  }catch(e){
+    status($("decTextStatus"), "Failed: " + e.message, "err");
+    hide($("decTextResult"));
+  }finally{ busy(btn, false); }
+};
+$("decTextCopy").onclick = () => copy($("decTextOut").value, $("decTextCopy"));
+$("decTextRe").onclick = async () => {
+  const btn = $("decTextRe");
+  try{
+    const edited = $("decTextOut").value;
+    const key = $("decTextKey").value;
+    if(!edited) throw new Error("Nothing to re-encrypt.");
+    if(!key) throw new Error("Key is missing.");
+    busy(btn, true, "Re-encrypting...");
+    const payload = await seal(edited, key);
+    const out = TXT_PREFIX + b64enc(payload);
+    $("decTextIn").value = out;
+    status($("decTextStatus"), "Re-encrypted. New ciphertext loaded above.", "ok");
+    push({ type:"text-encrypt", input:edited, key, output:out });
+    toast("Re-encrypted");
+  }catch(e){
+    status($("decTextStatus"), e.message, "err");
+  }finally{ busy(btn, false); }
+};
+
+/* ---------- decrypt: image ---------- */
+let lastImg = null, lastMime = null, lastName = "image";
+
+$("decImgBtn").onclick = async () => {
+  const btn = $("decImgBtn");
+  try{
+    const file = $("decImgFile").files[0];
+    const key = $("decImgKey").value;
+    if(!file) throw new Error("Pick a protected image.");
+    if(!key) throw new Error("Secret key is required.");
+
+    busy(btn, true, "Decrypting...");
+    hide($("decImgResult"));
+
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const mime = sniffMime(buf);
+    if(!mime) throw new Error("Only PNG and JPEG are supported.");
+
+    const payload = mime === "image/png" ? pngExtract(buf) : jpgExtract(buf);
+    const text = await open(payload, key);
+
+    lastImg = buf; lastMime = mime; lastName = file.name;
+
+    $("decImgOut").value = text;
+    show($("decImgResult"));
+    status($("decImgStatus"), "Hidden message extracted.", "ok");
+    push({ type:"image-decrypt", filename:file.name, key, output:text });
+  }catch(e){
+    status($("decImgStatus"), "Failed: " + e.message, "err");
+    hide($("decImgResult"));
+  }finally{ busy(btn, false); }
+};
+$("decImgCopy").onclick = () => copy($("decImgOut").value, $("decImgCopy"));
+$("decImgRe").onclick = async () => {
+  const btn = $("decImgRe");
+  try{
+    const edited = $("decImgOut").value;
+    const key = $("decImgKey").value;
+    if(!edited) throw new Error("Nothing to re-embed.");
+    if(!key) throw new Error("Key is missing.");
+    if(!lastImg) throw new Error("Decrypt an image first.");
+
+    busy(btn, true, "Re-embedding...");
+    const clean = lastMime === "image/png" ? pngStrip(lastImg) : jpgStrip(lastImg);
+    const payload = await seal(edited, key);
+    const out = lastMime === "image/png" ? pngEmbed(clean, payload) : jpgEmbed(clean, payload);
+
+    const url = URL.createObjectURL(new Blob([out], { type: lastMime }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = lastName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    status($("decImgStatus"), "Updated image downloaded with new hidden message.", "ok");
+    push({ type:"image-encrypt", filename:lastName, input:edited, key });
+    toast("Image re-embedded");
+  }catch(e){
+    status($("decImgStatus"), e.message, "err");
+  }finally{ busy(btn, false); }
+};
+
+/* boot */
+switchMain("enc");
+drawHist();
+</script>
+</body>
+</html>
