@@ -1,0 +1,25 @@
+{
+  "participants": [
+    { "name": "amna_ka_shahan" },
+    { "name": "shahan_ki_amna" }
+  ],
+  "messages": [
+    {
+      "sender_name": "amna_ka_shahan",
+      "timestamp_ms": 1700000000000,
+      "content": "Hey Amna! Welcome to our Love Memories Vault ❤️"
+    },
+    {
+      "sender_name": "shahan_ki_amna",
+      "timestamp_ms": 1700000060000,
+      "content": "Aww Shahan! This is so beautiful! 🌸"
+    },
+    {
+      "sender_name": "amna_ka_shahan",
+      "timestamp_ms": 1700086400000,
+      "content": "Every memory we share is stored safely here forever 💕"
+    }
+  ],
+  "title": "shahan_ki_amna & amna_ka_shahan",
+  "is_still_participant": true
+}
