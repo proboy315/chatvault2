@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="A secure, premium, and lightning-fast chat history viewer for Instagram and Facebook JSON message logs, complete with credentials lock, custom themes, media gallery, and offline serverless operation." />
+    <meta property="og:title" content="Our Secret Vault" />
+    <meta property="og:description" content="A secure, premium, and lightning-fast chat history viewer for Instagram and Facebook JSON message logs, complete with credentials lock, custom themes, media gallery, and offline serverless operation." />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>♥ AmnaShahan · Our Secret Vault</title>
+    <script>
+      (function () {
+        try {
+          var origDefineProperty = Object.defineProperty;
+          Object.defineProperty = function (target, prop, descriptor) {
+            if (
+              (target === window || target === Window.prototype) &&
+              prop === "fetch" &&
+              descriptor &&
+              typeof descriptor === "object" &&
+              descriptor.get &&
+              !descriptor.set
+            ) {
+              descriptor = Object.assign({}, descriptor, {
+                set: function () {},
+              });
+            }
+            return origDefineProperty.call(Object, target, prop, descriptor);
+          };
+
+          var desc =
+            Object.getOwnPropertyDescriptor(window, "fetch") ||
+            Object.getOwnPropertyDescriptor(Window.prototype, "fetch");
+          if (desc && desc.get && !desc.set && desc.configurable) {
+            origDefineProperty.call(Object, window, "fetch", {
+              configurable: true,
+              enumerable: desc.enumerable !== false,
+              get: desc.get,
+              set: function () {},
+            });
+          }
+        } catch (_) {}
+
+        // Block right-click & DevTools / Network / Source shortcuts immediately
+        document.addEventListener(
+          "contextmenu",
+          function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          },
+          true
+        );
+
+        window.addEventListener(
+          "keydown",
+          function (e) {
+            var key = (e.key || "").toUpperCase();
+            var code = e.keyCode || e.which;
+            var ctrlOrMeta = e.ctrlKey || e.metaKey;
+            var shiftOrAlt = e.shiftKey || e.altKey;
+
+            var blocked =
+              key === "F12" ||
+              code === 123 ||
+              (ctrlOrMeta && shiftOrAlt && ["I", "J", "C", "E", "K", "M"].indexOf(key) !== -1) ||
+              (e.metaKey && e.altKey && key === "U") ||
+              (ctrlOrMeta && (key === "U" || key === "S"));
+
+            if (blocked) {
+              e.preventDefault();
+              e.stopPropagation();
+              e.stopImmediatePropagation();
+              return false;
+            }
+          },
+          true
+        );
+
+        window.addEventListener(
+          "error",
+          function (e) {
+            if (
+              e &&
+              ((typeof e.filename === "string" &&
+                e.filename.indexOf("chrome-extension://") === 0) ||
+                (e.error &&
+                  typeof e.error.stack === "string" &&
+                  e.error.stack.indexOf("chrome-extension://") !== -1))
+            ) {
+              e.stopImmediatePropagation();
+              e.preventDefault();
+            }
+          },
+          true
+        );
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
