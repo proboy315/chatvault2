@@ -1,159 +1,162 @@
-import { handleAuthRequest } from "./_vaultCore.js";
+import { API_SECURITY_HEADERS, handleAuthRequest } from "./_vaultCore.js";
 
-const SECURITY_HEADERS = {
-  "Content-Type": "application/json; charset=utf-8",
-  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-  "X-Content-Type-Options": "nosniff",
-};
+const MAX_BODY_BYTES = 8 * 1024;
 
-function sendNodeJson(res, statusCode, payload) {
-  const json = JSON.stringify(payload);
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
-    res.setHeader(k, v);
-  }
-  res.statusCode = statusCode;
-  res.end(json);
+function firstHeader(value) {
+  if (Array.isArray(value)) return typeof value[0] === "string" ? value[0] : "";
+  return typeof value === "string" ? value : "";
 }
 
-async function readNodeBody(req) {
-  if (req.body !== undefined && req.body !== null) {
-    if (typeof req.body === "string") {
+function clientIpFromHeaders(headers) {
+  const realIp = firstHeader(headers["x-real-ip"]);
+  if (realIp) return realIp;
+  const forwarded = firstHeader(headers["x-forwarded-for"]);
+  if (forwarded) return forwarded.split(",")[0].trim();
+  return "";
+}
+
+function readJsonBody(req) {
+  // Platform adapters may have consumed the stream and exposed req.body already.
+  const preParsed = req.body;
+  if (preParsed !== undefined && preParsed !== null) {
+    if (Buffer.isBuffer(preParsed) || preParsed instanceof Uint8Array) {
+      if (preParsed.length > MAX_BODY_BYTES) return Promise.resolve({ tooLarge: true });
       try {
-        return JSON.parse(req.body);
+        const parsed = JSON.parse(Buffer.from(preParsed).toString("utf8"));
+        return Promise.resolve({ value: parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {} });
       } catch {
-        return {};
+        return Promise.resolve({ value: {} });
       }
     }
-    if (Buffer.isBuffer(req.body) || req.body instanceof Uint8Array) {
+    if (typeof preParsed === "string") {
+      if (Buffer.byteLength(preParsed) > MAX_BODY_BYTES) return Promise.resolve({ tooLarge: true });
       try {
-        return JSON.parse(Buffer.from(req.body).toString("utf8"));
+        const parsed = JSON.parse(preParsed);
+        return Promise.resolve({ value: parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {} });
       } catch {
-        return {};
+        return Promise.resolve({ value: {} });
       }
     }
-    if (typeof req.body === "object") {
-      return req.body;
+    if (typeof preParsed === "object") {
+      return Promise.resolve({ value: preParsed });
     }
   }
 
-  const method = (req.method || "GET").toUpperCase();
-  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-    return {};
-  }
+  return new Promise((resolve) => {
+    const declared = Number(req.headers?.["content-length"]);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+      req.resume?.();
+      resolve({ tooLarge: true });
+      return;
+    }
 
-  return await new Promise((resolve) => {
     let raw = "";
-    let settled = false;
-    const finish = (val) => {
-      if (!settled) {
-        settled = true;
-        resolve(val);
-      }
+    let size = 0;
+    let finished = false;
+    const finish = (value) => {
+      if (finished) return;
+      finished = true;
+      resolve(value);
     };
 
     req.on("data", (chunk) => {
-      raw += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
-      if (raw.length > 65536) {
-        finish({});
+      if (finished) return;
+      const length = typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
+      size += length;
+      if (size > MAX_BODY_BYTES) {
+        finish({ tooLarge: true });
+        req.resume?.();
+        return;
       }
+      raw += typeof chunk === "string" ? chunk : chunk.toString("utf8");
     });
     req.on("end", () => {
+      if (finished) return;
       if (!raw) {
-        finish({});
+        finish({ value: {} });
         return;
       }
       try {
-        finish(JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          finish({ value: {} });
+          return;
+        }
+        finish({ value: parsed });
       } catch {
-        finish({});
+        finish({ value: {} });
       }
     });
-    req.on("error", () => finish({}));
+    req.on("error", () => finish({ value: {} }));
   });
 }
 
-export default async function handler(req, res) {
-  // Support Web Standard Request -> Response signature if invoked without Node `res`
-  if (!res && req && typeof req.headers?.get === "function") {
-    try {
-      const method = (req.method || "GET").toUpperCase();
-      if (method === "OPTIONS") {
-        return new Response(null, { status: 204, headers: SECURITY_HEADERS });
-      }
-      const url = new URL(req.url || "http://localhost/api/auth");
-      const query = Object.fromEntries(url.searchParams.entries());
-      let body = {};
-      if (method === "POST") {
-        try {
-          body = await req.json();
-        } catch {
-          body = {};
-        }
-      }
-      const forwarded = req.headers.get("x-forwarded-for") || "";
-      const clientIp = forwarded.split(",")[0].trim() || "127.0.0.1";
-
-      const result = await handleAuthRequest({
-        method,
-        query,
-        body,
-        clientIp,
-      });
-
-      return new Response(JSON.stringify(result.payload), {
-        status: result.status,
-        headers: SECURITY_HEADERS,
-      });
-    } catch {
-      return new Response(
-        JSON.stringify({ ok: false, error: "Authentication service error." }),
-        { status: 500, headers: SECURITY_HEADERS }
-      );
-    }
-  }
-
-  // Standard Node.js (IncomingMessage, ServerResponse) handler
-  const method = (req.method || "GET").toUpperCase();
-  if (method === "OPTIONS") {
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
-      res.setHeader(k, v);
-    }
-    res.statusCode = 204;
+function send(res, result, isHead = false) {
+  res.writeHead(result.status, result.headers);
+  if (isHead) {
     res.end();
-    return;
+  } else {
+    res.end(result.body);
   }
+}
+
+function sendJson(res, status, payload) {
+  const body = Buffer.from(JSON.stringify(payload), "utf8");
+  res.writeHead(status, {
+    ...API_SECURITY_HEADERS,
+    "Content-Type": "application/json; charset=utf-8",
+  });
+  res.end(body);
+}
+
+/**
+ * Node.js request handler used by both Vercel Functions and Express.
+ * `runtime.clientIp` / `runtime.isSecure` let the local server supply values derived from
+ * its own trusted socket/proxy configuration instead of trusting client headers.
+ */
+export default async function handler(req, res, runtime = {}) {
+  if (!req || !res) return;
 
   try {
-    const forwarded = req.headers?.["x-forwarded-for"];
-    const clientIp =
-      (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : "") ||
-      req.socket?.remoteAddress ||
-      "127.0.0.1";
-
-    let urlQuery = {};
+    const method = String(req.method || "GET").toUpperCase();
+    let url;
     try {
-      const parsedUrl = new URL(req.url || "/api/auth", "http://localhost");
-      urlQuery = Object.fromEntries(parsedUrl.searchParams.entries());
+      url = new URL(req.url || "/api/auth", "http://localhost");
     } catch {
-      urlQuery = {};
+      sendJson(res, 400, { ok: false, error: "Bad request." });
+      return;
+    }
+    const query = Object.fromEntries(url.searchParams.entries());
+    const headers = req.headers && typeof req.headers === "object" ? req.headers : {};
+
+    let body = {};
+    if (method === "POST") {
+      const parsed = await readJsonBody(req);
+      if (parsed.tooLarge) {
+        sendJson(res, 413, { ok: false, error: "Request is too large." });
+        return;
+      }
+      body = parsed.value || {};
     }
 
-    const query = {
-      ...urlQuery,
-      ...(req.query && typeof req.query === "object" ? req.query : {}),
-    };
-
-    const body = await readNodeBody(req);
+    const forwardedIp = clientIpFromHeaders(headers);
+    const clientIp = String(runtime.clientIp || forwardedIp || req.socket?.remoteAddress || "unknown");
+    const forwardedProto = firstHeader(headers["x-forwarded-proto"]).split(",")[0].trim().toLowerCase();
+    const isSecure =
+      typeof runtime.isSecure === "boolean"
+        ? runtime.isSecure
+        : forwardedProto === "https" || Boolean(process.env.VERCEL);
 
     const result = await handleAuthRequest({
       method,
       query,
-      body: body || {},
+      body,
+      headers,
       clientIp,
+      isSecure,
     });
-
-    sendNodeJson(res, result.status, result.payload);
+    send(res, result, method === "HEAD");
   } catch {
-    sendNodeJson(res, 500, { ok: false, error: "Authentication service error." });
+    sendJson(res, 500, { ok: false, error: "Authentication service error." });
   }
 }
