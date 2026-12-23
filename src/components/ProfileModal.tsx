@@ -77,7 +77,7 @@ export default function ProfileModal({ isOpen, onClose, onViewStories, hasStorie
           >
             <div className="w-full h-full rounded-full border border-white overflow-hidden bg-[var(--panel-bg)]">
               <img
-                src="https://proboy.vercel.app/images/dppp.jpg"
+                src="/brand/portrait.jpg"
                 alt="AmnaShahan Profile"
                 className="w-full h-full object-cover rounded-full group-hover:scale-105 transition-transform duration-300"
                 referrerPolicy="no-referrer"
@@ -173,8 +173,8 @@ export default function ProfileModal({ isOpen, onClose, onViewStories, hasStorie
         >
           <div className="max-w-md max-h-[80vh] w-full relative flex flex-col items-center">
             <img
-              src="https://proboy.vercel.app/images/dppp.jpg"
-              alt="Profile Full-screen view"
+              src="/brand/portrait.jpg"
+              alt="AmnaShahan profile portrait, enlarged"
               className="max-h-[75vh] max-w-full rounded-2xl shadow-2xl object-contain border border-white/10"
               referrerPolicy="no-referrer"
             />
