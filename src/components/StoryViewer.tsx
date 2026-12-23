@@ -6,7 +6,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Story } from "../types";
 import { X, Play, Pause, ChevronLeft, ChevronRight } from "lucide-react";
-import { buildVaultMediaUrl } from "../utils/crypto";
+import { buildVaultMediaUrl } from "../utils/api";
 
 interface StoryViewerProps {
   stories: Story[];
@@ -177,9 +177,9 @@ export default function StoryViewer({ stories, isOpen, onClose, initialIndex = 0
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-full bg-[var(--accent-color)] border border-white/20 overflow-hidden flex items-center justify-center">
               <img
-                src="https://proboy.vercel.app/images/dppp.jpg"
-                alt="Amna"
-                className="w-full h-full object-cover animate-pulse"
+                src="/brand/portrait.jpg"
+                alt="AmnaShahan profile portrait"
+                className="w-full h-full object-cover"
               />
             </div>
             <div>
