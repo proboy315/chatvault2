@@ -1,6 +1,6 @@
 {
   "name": "Our Secret Vault",
-  "description": "A secure, premium, and lightning-fast chat history viewer for Instagram and Facebook JSON message logs, complete with credentials lock, custom themes, media gallery, and offline serverless operation.",
+  "description": "A private, noindex love archive for two — server-authenticated conversations, photos and milestones, with no public data routes and no client-side vault secrets.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }
