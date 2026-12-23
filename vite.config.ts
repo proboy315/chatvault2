@@ -1,46 +1,54 @@
-import tailwindcss from '@tailwindcss/vite';
-import react from '@vitejs/plugin-react';
-import path from 'path';
-import fs from 'fs';
-import { defineConfig, Plugin } from 'vite';
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig, type Plugin } from "vite";
 
-function copyDataFoldersPlugin(): Plugin {
-  const blockedFiles = new Set(['passcode.txt', 'secret.key', 'auth.txt']);
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
+
+// Mirrors the HTTP header set in server.ts / vercel.json. The meta tag is a defense-in-depth
+// fallback for static preview hosts that do not apply custom response headers.
+// frame-ancestors cannot be delivered through a meta element; the HTTP header covers it.
+const META_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
+
+function productionCspMeta(): Plugin {
   return {
-    name: 'copy-data-folders',
-    closeBundle() {
-      const folders = ['data', 'data1', 'data2'];
-      folders.forEach((folder) => {
-        const srcDir = path.resolve(__dirname, folder);
-        const distDir = path.resolve(__dirname, 'dist', folder);
-        if (fs.existsSync(srcDir)) {
-          fs.mkdirSync(distDir, { recursive: true });
-          fs.cpSync(srcDir, distDir, {
-            recursive: true,
-            filter: (srcPath) => !blockedFiles.has(path.basename(srcPath).toLowerCase()),
-          });
-        }
-      });
-      const leakedAttachmentDir = path.resolve(__dirname, 'dist', 'assets', 'aistudio');
-      if (fs.existsSync(leakedAttachmentDir)) {
-        fs.rmSync(leakedAttachmentDir, { recursive: true, force: true });
-      }
-    }
+    name: "chatvault-production-csp-meta",
+    apply: "build",
+    transformIndexHtml(html) {
+      const meta = `    <meta http-equiv="Content-Security-Policy" content="${META_CSP}" />\n`;
+      if (!html.includes("<head>")) return html;
+      return html.replace("<head>", `<head>\n${meta}`);
+    },
   };
 }
 
-export default defineConfig(() => {
-  return {
-    plugins: [react(), tailwindcss(), copyDataFoldersPlugin()],
-    resolve: {
-      alias: {
-        '@': path.resolve(__dirname, '.'),
-      },
+export default defineConfig({
+  plugins: [react(), tailwindcss(), productionCspMeta()],
+  resolve: {
+    alias: {
+      "@": rootDir,
     },
-    server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+  },
+  build: {
+    target: "es2022",
+  },
+  server: {
+    // Development hardening only; production never serves project files directly.
+    fs: {
+      strict: true,
+      deny: ["data/**", "data1/**", "data2/**", ".env*", ".git/**", "api/**", "server.ts"],
     },
-  };
+  },
 });
