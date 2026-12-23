@@ -6,7 +6,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Message } from "../types";
 import { Image as ImageIcon, Video as VideoIcon, Film, Headphones } from "lucide-react";
-import { buildVaultMediaUrl } from "../utils/crypto";
+import { buildVaultMediaUrl } from "../utils/api";
 
 interface MediaGalleryProps {
   messages: Message[];
