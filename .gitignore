@@ -4,5 +4,13 @@ dist/
 coverage/
 .DS_Store
 *.log
+*.tsbuildinfo
 .env*
 !.env.example
+.vercel/
+playwright-report/
+test-results/
+data/passcode.txt
+data1/
+data2/
+.qa-tmp/
