@@ -237,13 +237,23 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* Section: Chat Background Video (3D, Default Off) */}
+          {/* Section: Ambient Chat Backdrop (default off) */}
           <div className="space-y-2">
             <label className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1">
-              🎥 Chat Background Video
+              ✨ Ambient Chat Backdrop
             </label>
             <div
+              role="button"
+              tabIndex={0}
+              aria-pressed={activeBgVideo}
+              aria-label="Toggle ambient chat backdrop"
               onClick={() => setActiveBgVideo(!activeBgVideo)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setActiveBgVideo(!activeBgVideo);
+                }
+              }}
               className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
                 activeBgVideo
                   ? "bg-rose-500/10 border-rose-400/40 shadow-inner"
@@ -252,10 +262,10 @@ export default function SettingsModal({
             >
               <div className="flex flex-col text-left">
                 <span className="text-xs font-extrabold text-[var(--text-main)]">
-                  {activeBgVideo ? "Video Background Enabled" : "Video Background Disabled"}
+                  {activeBgVideo ? "Ambient Backdrop On" : "Ambient Backdrop Off"}
                 </span>
                 <span className="text-[10px] text-[var(--text-muted)] mt-0.5">
-                  {activeBgVideo ? "Playing romantic background video continuously" : "Displaying matching classical theme background gradient"}
+                  {activeBgVideo ? "Soft animated glow behind your conversation" : "Matching classical theme background gradient"}
                 </span>
               </div>
               <div
