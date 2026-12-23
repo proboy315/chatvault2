@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState, useMemo, ChangeEvent } from "react"
 import { Message, Photo, Video } from "../types";
 import { Heart, Search, Calendar, ChevronUp, ChevronDown, Play, Pause, FileAudio, ExternalLink, Volume2 } from "lucide-react";
 import TiltCard from "./TiltCard";
-import { buildVaultMediaUrl } from "../utils/crypto";
+import { buildVaultMediaUrl } from "../utils/api";
 
 interface ChatViewProps {
   messages: Message[];
@@ -43,7 +43,6 @@ export default function ChatView({
   onClearJumpTarget = () => {},
 }: ChatViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const bgVideoRef = useRef<HTMLVideoElement>(null);
   const [visibleLimit, setVisibleLimit] = useState(150);
   const [initialMode, setInitialMode] = useState<"oldest" | "newest" | null>(null);
   const [doubleClickedId, setDoubleClickedId] = useState<string | null>(null);
@@ -73,22 +72,6 @@ export default function ChatView({
       }, 50);
     }
   }, [initialMode]);
-
-  // Play background video on load and keep playing
-  useEffect(() => {
-    const playVideo = () => {
-      if (bgVideoRef.current) {
-        bgVideoRef.current.play().catch((err) => {
-          console.warn("Background video play delayed:", err);
-        });
-      }
-    };
-    playVideo();
-    window.addEventListener("focus", playVideo);
-    return () => {
-      window.removeEventListener("focus", playVideo);
-    };
-  }, []);
 
   // Local state for windowed view when jumping to a search result or specific message
   const [viewRangeCenter, setViewRangeCenter] = useState<number | null>(null);
@@ -459,21 +442,7 @@ export default function ChatView({
       {/* Romantic Animated Video Background */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0 select-none">
         {enableBgVideo ? (
-          <>
-            <video
-              ref={bgVideoRef}
-              src="https://proboy.vercel.app/video/bgforchat.mp4"
-              autoPlay
-              loop
-              muted
-              playsInline
-              onError={(e) => {
-                (e.currentTarget as HTMLElement).style.display = "none";
-              }}
-              className="w-full h-full object-cover opacity-25 filter saturate-125"
-            />
-            <div className="absolute inset-0 bg-gradient-to-b from-[var(--panel-bg)]/60 via-[var(--panel-bg)]/45 to-[var(--panel-bg)]/60 backdrop-blur-[1.5px]" />
-          </>
+          <div className="chat-ambient" aria-hidden="true" />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-b from-[var(--panel-bg)]/20 via-[var(--panel-bg)]/10 to-[var(--panel-bg)]/30 backdrop-blur-[1px]" />
         )}
@@ -570,7 +539,7 @@ export default function ChatView({
                       onDoubleClick={() => handleDoubleTap(msgId, originalIndex)}
                       className={`relative p-3.5 rounded-2xl text-sm transition-all duration-300 shadow-sm ${
                         isSent
-                          ? "bg-[var(--bubble-sent)] text-[var(--text-main)] rounded-tr-none"
+                          ? "bg-[var(--bubble-sent)] text-[var(--bubble-sent-text)] rounded-tr-none"
                           : "bg-[var(--bubble-recv)] text-[var(--text-main)] rounded-tl-none border border-[var(--border-color)]"
                       } ${
                         isMatch
@@ -596,7 +565,7 @@ export default function ChatView({
                       )}
 
                       {msg.is_unsent && (
-                        <span className="italic text-xs text-[var(--text-muted)] opacity-60">
+                        <span className={`italic text-xs ${isSent ? "text-[var(--bubble-sent-text)]" : "text-[var(--text-muted)]"}`}>
                           This message was unsent
                         </span>
                       )}
@@ -717,7 +686,7 @@ export default function ChatView({
                       )}
 
                       {/* Timestamp */}
-                      <div className="text-[9px] text-[var(--text-muted)] opacity-60 text-right mt-1.5 select-none font-mono">
+                      <div className={`text-[10px] ${isSent ? "text-[var(--bubble-sent-text)]" : "text-[var(--text-main)] opacity-75"} text-right mt-1.5 select-none font-mono`}>
                         {new Date(msg.timestamp_ms).toLocaleTimeString([], {
                           hour: "2-digit",
                           minute: "2-digit",
