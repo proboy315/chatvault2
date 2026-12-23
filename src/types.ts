@@ -39,7 +39,6 @@ export interface AppSettings {
   wallpaper: "hearts" | "sparkles" | "clean";
   fontSize: "small" | "normal" | "large";
   currentUser: string;
-  passcode: string;
   enableBgVideo?: boolean;
   hideButtons?: boolean;
 }
