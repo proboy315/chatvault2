@@ -6,6 +6,12 @@ import { defineConfig, type Plugin } from "vite";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+// Only this directory is copied verbatim into dist/. The repository's sync history
+// still contains an old public/assets/aistudio folder with leaked artifacts; Vite's
+// default publicDir would copy it on every deploy, so the public dir is pinned here
+// and any stray "public" directory in the repo is ignored.
+const PUBLIC_DIR = path.resolve(rootDir, "static");
+
 // Mirrors the HTTP header set in server.ts / vercel.json. The meta tag is a defense-in-depth
 // fallback for static preview hosts that do not apply custom response headers.
 // frame-ancestors cannot be delivered through a meta element; the HTTP header covers it.
@@ -35,6 +41,7 @@ function productionCspMeta(): Plugin {
 }
 
 export default defineConfig({
+  publicDir: PUBLIC_DIR,
   plugins: [react(), tailwindcss(), productionCspMeta()],
   resolve: {
     alias: {
@@ -48,7 +55,18 @@ export default defineConfig({
     // Development hardening only; production never serves project files directly.
     fs: {
       strict: true,
-      deny: ["data/**", "data1/**", "data2/**", ".env*", ".git/**", "api/**", "server.ts"],
+      deny: [
+        "data/**",
+        "data1/**",
+        "data2/**",
+        ".env*",
+        ".git/**",
+        ".aistudio/**",
+        "api/**",
+        "public/**",
+        "server.ts",
+        "middleware.js",
+      ],
     },
   },
 });
