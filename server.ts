@@ -98,10 +98,11 @@ function blockPrivatePaths(req: Request, res: Response, next: NextFunction) {
 
   const isPrivateVaultPath = segments.some(
     (segment, index) =>
-      (index === 0 && /^data[12]?$/.test(segment)) ||
+      (index === 0 && (/^data[12]?$/.test(segment) || segment === "public")) ||
       segment === ".git" ||
       segment === ".vercel" ||
       segment === ".aistudio" ||
+      segment === "aistudio" ||
       segment.startsWith(".env")
   );
   const isPrivateFile = /(?:^|\/)(?:server\.ts|middleware\.js|package\.json|package-lock\.json|tsconfig\.json|vercel\.json|metadata\.json|vite\.config\.ts)$/.test(
@@ -118,7 +119,8 @@ function blockPrivatePaths(req: Request, res: Response, next: NextFunction) {
   if (lower.startsWith("/@fs/")) {
     const withoutPrefix = lower.slice("/@fs/".length);
     if (
-      /(?:^|\/)(?:\.env[^/]*|\.git(?:\/|$)|data[12]?\/)/.test(withoutPrefix) ||
+      /(?:^|\/)(?:\.env[^/]*|\.git(?:\/|$)|data[12]?\/|public\/|aistudio\/)/.test(withoutPrefix) ||
+      /(?:^|\/)(?:public|aistudio)(?:\/|$)/.test(withoutPrefix) ||
       /(?:^|\/)(?:api\/_|server\.ts$|package(?:-lock)?\.json$|tsconfig\.json$)/.test(withoutPrefix)
     ) {
       res.status(404).type("text/plain").send("Not found");
