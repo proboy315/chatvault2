@@ -513,6 +513,42 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
     }
   };
 
+  // Keep the latest logout handler available to the idle timer without re-arming it.
+  const logoutRef = useRef(handleLogout);
+  logoutRef.current = handleLogout;
+
+  // Idle auto-lock: 30 minutes without interaction locks the vault, clears in-memory
+  // messages, and asks the server to revoke the session cookie. Server-side expiry
+  // (2 hours) still applies independently.
+  useEffect(() => {
+    const IDLE_LIMIT_MS = 30 * 60 * 1000;
+    let lastActivityAt = Date.now();
+    const markActivity = () => {
+      lastActivityAt = Date.now();
+    };
+    const activityEvents: Array<keyof WindowEventMap> = [
+      "pointerdown",
+      "keydown",
+      "wheel",
+      "touchstart",
+      "focus",
+    ];
+    for (const name of activityEvents) {
+      window.addEventListener(name, markActivity, { passive: true });
+    }
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastActivityAt < IDLE_LIMIT_MS) return;
+      window.clearInterval(timer);
+      void logoutRef.current();
+    }, 30_000);
+    return () => {
+      window.clearInterval(timer);
+      for (const name of activityEvents) {
+        window.removeEventListener(name, markActivity);
+      }
+    };
+  }, []);
+
   // ===== SEARCH: Instant & Enter Key =====
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
