@@ -1,94 +1,137 @@
 # Our Secret Vault
 
-A private, `noindex` love archive for two — conversations, photographs and milestones behind a
+A private, `noindex` archive for two — conversations, photographs and milestones behind a
 server-verified passphrase. Built with React 19, Vite 6, Tailwind CSS 4, Express and Vercel
 Functions.
 
-> **Private by design.** The vault is not a public website. There is no sitemap and the
-> `noindex` policy is deliberate. Search engines, answer engines and LLM crawlers are
-> discouraged in `robots.txt`, in the HTML metadata, in the API responses and in every HTTP
-> response header. Do not add public marketing pages or indexable routes to this project.
+> **Private by design.** This is not a public website. There is no sitemap and the `noindex`
+> policy is deliberate: search engines, answer engines and LLM crawlers are discouraged in
+> `robots.txt`, the HTML metadata, the API responses and every HTTP response header.
 
-## Security model (what changed)
+## Security model
 
-| Area | Before | Now |
+| Area | Old behaviour | Current behaviour |
 | --- | --- | --- |
-| Vault files | `vite.config.ts` copied message JSON into `dist/`; anyone could read it | Build no longer includes vault files; `scripts/verify-dist.mjs` fails the build if any unexpected file reaches `dist/` |
-| Access token | HMAC token kept in `sessionStorage`, readable by any script, sent in `X-Vault-Token` and `?vt=` URLs | HMAC-signed session in an `HttpOnly; SameSite=Strict; Secure` cookie; JavaScript never sees it |
-| Passphrase record | Reversible AES record encrypted with the same `KEY` used for sessions | New records are salted **scrypt** hashes (`npm run passcode:set`); legacy `PROBOY-TXT-V1` records still verify when `KEY` is set |
-| Password checking | Client-influenced “setup” flow; device-ID path; small cooldown | No unauthenticated setup/device path; server-side login only, 5 attempts per 15 minutes (then 15-minute cooldown) |
-| Logout | Cookie/token remained valid after sign-out | Cookie is cleared and the token is revoked on that server instance |
-| Vault URLs | `/data/message_1.json`, `/data/...` static / token-in-query | Only `/api/vault` (session-protected, allowlisted, path-confined); no public `/data` route exists |
-| Browser “protection” | `debugger` traps, blocked keyboard shortcuts/clipboard, fetch monkey-patching, console silencing | Removed. It broke accessibility and did not stop anyone. Real server-side controls replaced it |
-| Headers | Partial, included obsolete `X-XSS-Protection: 1` | CSP, HSTS on HTTPS, `frame-ancestors 'none'`, `nosniff`, `no-referrer`, Permissions-Policy, COOP/CORP and `X-Robots-Tag` |
-| Third parties | Google Fonts, remote portrait, remote background video (which was 404) | Fonts and portrait are self-hosted; the backdrop is CSS-only; the CSP is `'self'` for scripts, fonts and connections |
-| Leaked artifacts | A browsing/network log, a saved HTML page and a screenshot were served from `public/assets/aistudio` | Removed from the working tree; the build output no longer contains them |
+| Public build | Vite copied `public/assets/aistudio/*` (browsing log, saved page, screenshot) and, once, `message_1.json` into `dist/` | Only the `static/` folder is copied. `scripts/verify-dist.mjs` fails the build if any unexpected file reaches `dist/` |
+| Vault files | Static JSON under `/data/*`, behind an edge token check | No static vault route. Reads go through `/api/vault`, which requires an HTTP-only session cookie and an allowlist |
+| Browser token | HMAC token in `sessionStorage`, `X-Vault-Token` header, `?vt=` media URLs | HMAC-signed session in an `HttpOnly; SameSite=Strict; Secure` cookie; JavaScript never sees it |
+| Passphrase record | Reversible AES record encrypted with the same `KEY` used for sessions | Salted **scrypt** hash (`npm run passcode:set`). Legacy `PROBOY-TXT-V1` records are only verified when `KEY` is set |
+| Password checking | Unauthenticated setup and device-ID paths; 30-second cooldown | No setup/device path. Five failures → 15 min lock, escalating to 1 h → 6 h → 24 h |
+| Logout | Token stayed valid | Cookie cleared and the token revoked on that server instance; `SESSION_SECRET` rotation revokes everywhere |
+| Encryption at rest | None (messages plaintext) | Optional AES-256-GCM sealing of every vault file under `VAULT_DATA_KEY` (`npm run vault:seal`) |
+| Browser “protection” | `debugger` traps, blocked shortcuts, fetch monkey-patching, console silencing | Removed. Those broke accessibility and blocked nobody |
+| Headers | Partial | CSP, HSTS, `frame-ancestors 'none'`, `nosniff`, `no-referrer`, Permissions-Policy, COOP/CORP, `X-Robots-Tag` |
+| Third parties | Google Fonts, remote portrait, remote background video (404) | Self-hosted fonts and portrait; CSS-only backdrop; CSP is `'self'` for scripts, fonts and connections |
 
-The server refuses malformed vault paths, hidden files, symlink escapes, unexpected file
-extensions and unauthenticated requests. API responses are `no-store` and carry
-`X-Robots-Tag: noindex, nofollow, noarchive`.
+### What is intentionally NOT claimed
 
-## Important: history and exposure
+- **Not end-to-end encrypted (E2E).** The passphrase unlocks a server session; the server
+  decrypts sealed files in memory to answer the authenticated request. A full E2E design
+  (key derived only in the browser, server never able to decrypt) is a different
+  architecture and was not adopted without your approval. It would also make server-side
+  search, statistics and media streaming unavailable as they exist today.
+- **Rate limits and logout revocation are per server instance.** They live in memory, so
+  serverless cold starts and parallel instances do not share them. Rotating
+  `SESSION_SECRET` is the reliable global revocation. Distributed throttling needs a shared
+  store (e.g. Upstash Redis) and credentials you have not provided.
+- **No external audit or score was run.** These are engineering controls, not a
+  penetration-test certificate.
 
-The upstream repository is public and the leaked log/page/screenshot exist in earlier commits.
-Removing them from the current working tree does **not** remove them from GitHub history, forks
-or caches, and no commit or push was made as part of this work.
+## Deploying to Vercel
 
-Before treating the vault as private:
+The repository sync used by this project uploads added/changed files but **does not delete
+files removed from the workspace**. Old copies of `public/assets/aistudio/*`,
+`data/passcode.txt`, `middleware.js`, `.aistudio/` and `src/utils/antiDevtools.ts` can
+therefore still exist in the GitHub repository. The app is built to stay safe anyway:
 
-1. Make the GitHub repository **private** (or delete it after preserving what you need).
-2. Purge the leaked files and old passcode records from **all Git history** with a reviewed tool
-   such as `git filter-repo`, then force-push only if you accept the collaboration impact.
-3. Treat anything in the old `public/assets/aistudio` log as compromised: revoke tokens,
-   sessions or API keys that may have been captured there. Do not reuse them.
-4. Rotate `SESSION_SECRET` and any old `KEY`. Prefer a fresh scrypt passcode with
-   `npm run passcode:set`.
-5. Keep real vault data, `data/passcode.txt` and `.env.local` out of version control. The demo
-   `data/message_1.json` and legacy encrypted passcode are still in the original history.
+- `vite.config.ts` pins `publicDir` to `static/`. The stray `public/` folder is ignored, so
+  leaked artifacts cannot reach `dist/` again.
+- `scripts/verify-dist.mjs` runs after every build and fails closed on any unexpected public
+  file, suspicious filename, missing `noindex` meta tag, or inline `<script>`.
+- `middleware.js` is a small edge guard that returns `404` for `/data*`, `/data1*`, `/data2*`,
+  `/public/*`, `/assets/aistudio/*`, `/.aistudio/*` and `/passcode.txt`.
+- Vault files are never static output. On Vercel they are bundled privately into functions
+  via `functions.includeFiles` in `vercel.json` and served only by `/api/vault`.
 
-## Requirements
+Steps:
 
-- Node.js **20 or newer** (tested on 20.20)
-- npm (a `package-lock.json` is included)
-- For Vercel: Node runtime functions; no database is required for the current file layout
+1. **Make the GitHub repository private.** Do this first; history and old files remain
+   public otherwise. Then delete the stale files in GitHub (or with a reviewed
+   `git rm` + history purge). Deployment Protection (**All Deployments**) is also
+   recommended so preview URLs are not publicly reachable.
+2. **Set environment variables** (Production and Preview):
+   - `SESSION_SECRET` — random, 32+ characters.
+   - `VAULT_PASSCODE_HASH` — run `npm run passcode:set -- --print` locally and paste the
+     printed `scrypt$…` line. This keeps the hash out of Git.
+   - Remove the old `KEY` unless you deliberately need the legacy record; `KEY` alone
+     re-enables the old reversible passcode.
+   - Optional: `VAULT_DATA_KEY` for encryption at rest (see below).
+3. **Commit/push all updated files**, including the new `static/` folder, `api/vault.js`,
+   `scripts/*`, and `middleware.js`. Deletions you can perform on GitHub are welcome, but
+   the build no longer depends on them.
+4. **Redeploy.** The previous failure
+   (`unexpected public file: assets/aistudio/…`) cannot recur because those paths are no
+   longer part of Vite's input.
+
+Environment variables (see `.env.example`):
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `SESSION_SECRET` | yes | Signs the session cookie; 32+ random characters. Rotating it ends every session. |
+| `VAULT_PASSCODE_HASH` | recommended | Salted scrypt record(s) from `npm run passcode:set -- --print`. Checked together with any record in `data/passcode.txt`. |
+| `VAULT_DATA_KEY` | only for sealed files | 32+ random characters. Derives the AES-256-GCM key used by `npm run vault:seal`. |
+| `KEY` | legacy only | Verifies an existing `PROBOY-TXT-V1` record. Not used for scrypt passcodes. |
+| `VAULT_ROOT`, `PORT`, `HOST`, `TRUST_PROXY` | optional, local server | `VAULT_ROOT` defaults to the project root, `PORT` to 3000 and `HOST` to `127.0.0.1`. Set `HOST=0.0.0.0` only when a container or proxy must reach the server. |
+| `NODE_VERSION` / `engines` | — | `package.json` pins `"node": "22.x"` so Vercel does not auto-upgrade to a future major. |
+
+If configuration is incomplete the lock screen shows an owner checklist and the API stays
+locked. Missing credentials are never guessed or generated at runtime. `GET /api/auth?action=status`
+returns only `{ ok, configured }`; which secret is missing is not exposed.
 
 ## Local setup
 
 ```bash
 npm ci
 cp .env.example .env.local
-# Generate a random session secret and paste it into SESSION_SECRET:
-openssl rand -base64 48
-
-npm run passcode:set        # prompts twice, never echoes, writes a scrypt hash
-npm run dev                 # http://localhost:3000 (Vite + API)
+# SESSION_SECRET: openssl rand -base64 48
+npm run passcode:set              # writes data/passcode.txt (scrypt hash, mode 600)
+# or: npm run passcode:set -- --print   (prints the hash for an env var; writes no file)
+npm run dev                       # http://localhost:3000 (Vite + API)
 ```
 
-`npm run passcode:set` overwrites `data/passcode.txt` with a salted scrypt hash
-(N=131072, r=8, p=1). Scripted setup is supported:
+Scripted setup:
 
 ```bash
 printf '%s' "$LONG_PASSPHRASE" | npm run passcode:set -- --stdin
-npm run passcode:set -- --file /tmp/test-vault/passcode.txt   # tests/migration
+printf '%s' "$LONG_PASSPHRASE" | npm run passcode:set -- --stdin --print
+npm run passcode:set -- --file /tmp/test-vault/passcode.txt
 ```
 
-Environment variables (see `.env.example`):
+Passphrase rules: at least 12 characters (use a unique 20+ character passphrase), no
+leading/trailing spaces, not a single repeated character. There is no recovery; a server
+operator can only replace the hash.
 
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `SESSION_SECRET` | yes for scrypt passcodes | Signs the session cookie; use 32+ random characters. Rotating it ends every session immediately. |
-| `KEY` | only for legacy records | Decrypts/verifies an existing `PROBOY-TXT-V1` passcode. If `SESSION_SECRET` is absent, a domain-separated session key is derived from `KEY`. |
-| `VAULT_ROOT` | optional | Root containing the private `data/`, `data1/`, `data2/` folders. Defaults to the project root. Useful for a mounted secret volume. |
-| `PORT`, `HOST`, `TRUST_PROXY` | optional, local server | `PORT` defaults to 3000 and `HOST` to `127.0.0.1` (loopback); set `HOST=0.0.0.0` only when a container or proxy must reach it, and `TRUST_PROXY=1` only behind a trusted reverse proxy. |
+### Encryption at rest (optional but recommended if data ever enters Git)
 
-If configuration is incomplete, the lock screen shows an owner checklist and the API keeps
-returning `503`/locked states. Missing credentials are never guessed or generated at runtime.
+```bash
+# VAULT_DATA_KEY=<32+ random chars> in .env.local or the environment
+npm run vault:seal -- --dry-run     # preview
+npm run vault:seal                  # seals data/, data1/, data2/ in place
+```
+
+- Every file except `passcode.txt` becomes `CVSEAL1:` + base64(AES-256-GCM). Already-sealed
+  files are skipped; plaintext files remain readable (mixed vaults are fine).
+- The key is read from the environment only. With sealed files present and no valid
+  `VAULT_DATA_KEY`, `/api/vault` answers `503` instead of returning ciphertext.
+- Media byte ranges still work: sealed media is decrypted in memory; plaintext media keeps
+  the low-memory range read.
+- Keep the key backed up. Losing it makes sealed files unrecoverable.
 
 ## Vault file layout
 
 ```
 data/
-  passcode.txt          # scrypt hash (or legacy encrypted record) — never served
+  passcode.txt          # scrypt hash (or legacy record) — never served
   message_1.json        # Instagram-style export: { participants, messages }
   stories.json          # optional: { ig_stories: [...] }
   tiktok_chats.json     # optional: [{ From, Date, Content }]
@@ -96,17 +139,21 @@ data/
 data1/, data2/          # optional additional conversations, same layout
 ```
 
-Allowed reads through `/api/vault`:
+Allowed reads through `/api/vault` (session required):
 
 ```text
 GET /api/vault?folder=data&file=message_1.json      → JSON (allowlisted names only)
 GET /api/vault?folder=data&path=photos/photo.jpg    → media (allowlisted MIME types, Range supported)
 ```
 
-The client no longer loads third-party media. External `http(s)` URIs in old exports are ignored
-inside the vault so opening the archive cannot notify an outside server.
+The client does not load third-party media. External `http(s)` URIs in old exports are
+ignored inside the vault so opening the archive cannot notify an outside server.
 
-## Production
+On Vercel, `functions.includeFiles` bundles `data/**` into the functions. That covers the
+`data/` folder. `data1/` and `data2/` are optional and git-ignored by default; if you use
+them on Vercel, add them to `includeFiles` once those folders exist in the repository.
+
+## Production (self-hosted)
 
 ```bash
 npm run build      # vite build + verify-dist (fails on any unexpected public file)
@@ -114,66 +161,79 @@ npm start          # Express in production mode, serves dist/ + secured APIs
 ```
 
 `npm run preview` is an alias for the same production-mode Express server. **A bare static
-host serving only `dist/index.html` cannot unlock the vault** — by design, the passphrase check
-and session cookie are server-side. Use `npm run dev`, `npm start`, or deploy to Vercel with the
+host serving only `dist/index.html` cannot unlock the vault** — by design the passphrase
+check and session cookie are server-side. Use `npm run dev`, `npm start`, or Vercel with the
 required environment variables.
 
-### Vercel
+Run behind HTTPS in production. The session cookie automatically uses the `__Host-` prefix
+with `Secure` when the request is HTTPS (or when `VERCEL` is set); behind a reverse proxy
+set `TRUST_PROXY=1` only if that proxy is trusted.
 
-- `vercel.json` declares the build/output and bundles `data/**` privately into
-  `api/auth.js` and `api/vault.js` with `functions.includeFiles`.
-- Add `SESSION_SECRET` (and optionally `KEY` during migration) in Project → Settings →
-  Environment Variables. Function memory of at least 512 MB is recommended for the scrypt cost.
-- `/data/*` is not in `dist/`, is not rewritten to a function, and has no public route.
-- Security headers (CSP, HSTS, frame denial, `X-Robots-Tag`, etc.) are applied in
-  `vercel.json`; the HTML also carries a CSP meta fallback for static previews.
+## Notes on the earlier security review
 
-## Operational limits (read before trusting it with more data)
+The report against the old deployment (`assets/index-RinN_hjO.js`) found issues that are
+largely addressed in this codebase:
 
-- **Rate limiting and logout revocation are in-memory per server instance.** They work on the
-  local Express server and per warm Vercel instance, but are not a distributed store. Rotating
-  `SESSION_SECRET` invalidates every session everywhere. For strict multi-instance revocation or
-  distributed throttling, connect a shared store (for example Upstash Redis) before scaling.
-  This dependency is intentionally not added without your credentials/approval.
-- **Large media on Vercel:** reading media from a function is suitable for modest files. Very
-  large photos/videos should move to private object storage and be served with short-lived
-  signed URLs; the current code streams byte ranges and works well on the Express server.
-- **Passphrase recovery:** there is none. If the passphrase is lost, only a server operator who
-  can run the CLI can set a new one; that does not recover encrypted legacy records without
-  their original `KEY`.
-- **Not audited externally.** These are engineering controls, not a penetration-test report or
-  a claim of a particular SEO/security score. No comparable Lighthouse/SEO audit was run.
-- **Accessibility:** the new lock screen, boot and error states were built with labels, focus
-  states, live regions and reduced-motion support. Older in-vault screens were only partially
-  audited: primary controls now carry accessible names, but the deeper modals (statistics,
-  gallery, stories, settings, music player) were not exhaustively reviewed, so icon-only
-  controls without names may remain there.
-- **A bare static preview cannot sign in.** If `dist/` is served by a static file host without
-  `/api/auth`, the lock screen deliberately disables the input and explains that the secured
-  service is unavailable. Run `npm run dev`, `npm start` or deploy to Vercel for a working vault.
+| Finding | Status |
+| --- | --- |
+| Plaintext JSON at rest; AES only on the password | Password is now a scrypt hash; vault files never enter `dist/`; optional AES-256-GCM sealing at rest. Full client-side E2E was not implemented (see above). |
+| Prefix-only `/data*` guard | No public vault route exists; only `dist/` is served; `/api/vault` is session-protected with path confinement; legacy paths are also blocked by `middleware.js` and `server.ts`. |
+| No CSP / Permissions-Policy / COOP | All present in `vercel.json` and `server.ts`; the meta CSP remains as a fallback. No inline scripts. |
+| Brute-force window too generous | Five failures → escalating 15 min / 1 h / 6 h / 24 h cooldowns per client IP; generic errors; still per-instance (documented). |
+| `session` / `device-auth` unrated-limited | `device-auth` (a password-less token issuer) is removed. `session` is a read-only cookie check; only login issues a session. |
+| Reversible password storage | scrypt hash for new records; legacy path requires explicit `KEY` and is documented for migration. |
+| Real identities in metadata | Title, description, Open Graph, Twitter and the lock-screen eyebrow are neutral. In-vault personalisation (names, handles, romantic copy) is intentionally kept and remains in the lazily loaded vault chunk. |
+| Token lifecycle | HttpOnly cookie, 2 h server TTL, logout revocation, 30 min idle auto-lock in the client, `SESSION_SECRET` rotation as global revoke. |
+| Anti-devtools security theatre | Removed entirely. |
+| Config oracle | Status returns only `{ ok, configured }`. |
+| Malformed JSON → 500 | Malformed/unknown requests now return 400 (oversized bodies 413) without stack traces. |
+| CORS wildcard | Not set by this configuration; APIs are same-origin and CSP limits `connect-src` to `'self'`. |
+| Preview deployments / repository exposure | Make the GitHub repo private and enable Vercel Deployment Protection; the build no longer ships vault files even if old copies remain in the repo. |
 
-## Verification commands
+Any remaining item needs your decision or your account access (repository visibility,
+Deployment Protection, a shared rate-limit store, or a full E2E redesign).
+
+## Verification
 
 ```bash
 npm run lint     # TypeScript check
 npm run build    # production bundle + fail-closed public-file allowlist
-npm audit        # dependency advisories (currently zero known)
+npm audit        # dependency advisories
 ```
 
-An isolated production-mode API check used during this work exercised: no public data route,
-401 without a session, successful scrypt login, HttpOnly/SameSite cookie flags, allowlisted
-vault reads, traversal/hidden-file rejection, wrong-origin rejection, logout cookie clearing
-and token replay rejection, 429 throttling with `Retry-After`, and a 413 on oversized bodies.
+Verified during this round (in addition to the previous round's checks):
 
-A real Chromium pass (isolated from project dependencies) then checked desktop 1440×1000,
-mobile 390×844 and narrow 360×740 layouts: the lock screen renders from self-hosted fonts with
-no overflow, wrong passphrases stay locked, the correct passphrase opens the lazily loaded
-vault, the session cookie is empty to `document.cookie`, and there are no external requests or
-page errors. A bare static preview stayed locked with zero `/api/vault` requests. axe-core
-(WCAG 2 A/AA) reported zero violations on both lock-screen sizes and the vault chooser; the
-chat view initially exposed one legacy issue — faint sent-bubble text/timestamps — which was
-fixed with theme contrast tokens. These are narrow checks, not a full audit or a score claim.
+- Build succeeds even when a stray `public/assets/aistudio/leak-test.txt` exists in the
+  workspace; the file is ignored and `dist/` stays clean.
+- Core tests: scrypt login from `VAULT_PASSCODE_HASH` without any passcode file; legacy
+  record only with `KEY`; login throttling escalates 15 min → 1 h → 6 h → 24 h; sealed JSON
+  and media read correctly with `VAULT_DATA_KEY`; 503 without the key; tampered ciphertext
+  → 500; traversal and symlink escapes still rejected; cookie-only access only.
+- Live HTTP: unauthenticated vault reads 401; public `/data/*` 404; malformed JSON login →
+  400; oversized body → 413; cookie flags HttpOnly + SameSite=Strict; wrong-origin requests
+  rejected; logout clears and revokes.
+- Real Chromium against the production build (isolated QA tooling, no project dependencies):
+  the lock screen shows neutral metadata and a single `h1`; a wrong passphrase stays locked;
+  the correct passphrase opens the vault with the session cookie invisible to
+  `document.cookie`; sealed chat data renders with emoji intact; no page errors, no external
+  requests, no CSP violations.
+- axe-core (WCAG 2 A/AA): zero violations on the desktop and mobile lock screens, the vault
+  chooser and the chat view.
+- Idle auto-lock: with the built chunk's idle window shortened to 3 s through response
+  interception (no source change), the vault locked itself after 3.3 s, cleared in-memory
+  messages and browser storage, and `/api/vault` answered 401 afterwards.
+- Not-configured server: the lock screen shows the generic owner checklist, disables the
+  input, and exposes no configuration reason.
+- Live rate limiting: four wrong passphrases → 401, the fifth → 429 with `Retry-After: 900`
+  and no attempt counters in the response body.
 
-No commits were created and nothing was pushed. Dependencies were refreshed within the
-versions allowed by the existing ranges after removing the unused Gemini dependency; the
-initial install was audited clean.
+## Known limitations
+
+- In-memory throttling and revocation per instance (see above).
+- No second factor (TOTP) was added; it is a sensible next step if you want one.
+- Large media on Vercel is held in memory while sealed; prefer the self-hosted Express
+  server or private object storage with short-lived signed URLs for very large libraries.
+- Older in-vault modals (statistics, gallery, stories, settings, music player) were only
+  partially accessibility-reviewed.
+- Security improvements were validated with automated checks, not a third-party audit, and
+  no SEO/security score is claimed.
