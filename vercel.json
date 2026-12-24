@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/auth.js": {
-      "includeFiles": "data/passcode.txt"
+      "includeFiles": "data/**"
     },
     "api/vault.js": {
       "includeFiles": "data/**"
