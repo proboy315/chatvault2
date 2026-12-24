@@ -5,13 +5,19 @@
  * - Vault files live under VAULT_ROOT/{data,data1,data2} and are NEVER copied into the
  *   build output or served by a public static route.
  * - Login verifies a scrypt hash (preferred) or a legacy PROBOY-TXT-V1 record using KEY.
+ *   The hash can come from VAULT_PASSCODE_HASH (recommended for deployments) and/or
+ *   data/passcode.txt.
+ * - Vault files may be sealed at rest with AES-256-GCM under VAULT_DATA_KEY
+ *   (`npm run vault:seal`). The key is read from the environment, never from the repo.
  * - Sessions are stateless HMAC-SHA256 cookies (HttpOnly, SameSite=Strict, Secure on HTTPS).
  *   The browser never receives a token in JSON, storage, or a media URL.
  * - Every vault read requires a valid session and goes through an allowlist.
  */
 import {
+  createCipheriv,
   createDecipheriv,
   createHmac,
+  hkdfSync,
   pbkdf2Sync,
   randomBytes,
   scryptSync,
@@ -22,6 +28,9 @@ import path from "node:path";
 
 const LEGACY_PREFIX = "PROBOY-TXT-V1:";
 const LEGACY_MAGIC = Buffer.from("PROBOY_STEGO_V1", "utf8");
+const SEALED_PREFIX = Buffer.from("CVSEAL1:", "utf8");
+const SEALED_IV_BYTES = 12;
+const SEALED_TAG_BYTES = 16;
 const SESSION_VERSION = "v2";
 const SESSION_CONTEXT = "CHATVAULT_SESSION_V2:";
 const SESSION_TTL_SECONDS = 2 * 60 * 60;
@@ -51,13 +60,16 @@ const MEDIA_TYPES = Object.freeze({
   ".wav": "audio/wav",
 });
 
-// Small bounded in-memory limiter. On serverless platforms this is per warm instance;
-// SESSION_SECRET rotation is the reliable way to revoke sessions.
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+// Bounded in-memory limiter. Five wrong passphrases trigger a cooldown; repeated
+// lockouts escalate 15 minutes -> 1 hour -> 6 hours -> 24 hours and a quiet day
+// resets the level. On serverless platforms these counters live per warm instance;
+// SESSION_SECRET rotation is the reliable way to revoke sessions everywhere. A shared
+// store (for example Upstash Redis) would be required for cross-instance throttling.
 const LOGIN_MAX_FAILURES = 5;
-const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const LOGIN_LOCK_STEPS_MS = [15 * 60 * 1000, 60 * 60 * 1000, 6 * 60 * 60 * 1000, 24 * 60 * 60 * 1000];
+const LOGIN_LEVEL_DECAY_MS = 24 * 60 * 60 * 1000;
 const LOGIN_MAX_BUCKETS = 5000;
-/** @type {Map<string, {count:number, firstAt:number, lockUntil:number}>} */
+/** @type {Map<string, {failures:number, level:number, lockUntil:number, lastFailureAt:number}>} */
 const loginFailures = new Map();
 /**
  * Logout revocations for this server instance, keyed by token signature. This makes a
@@ -127,16 +139,29 @@ function getSessionMaterial() {
 }
 
 function readPasscodeLines() {
-  let raw;
-  try {
-    raw = fs.readFileSync(getPasscodeFile(), "utf8");
-  } catch {
-    return [];
+  /** @type {string[]} */
+  const lines = [];
+
+  // Recommended for deployments: keep the hash out of Git and Vercel's source bundle.
+  const fromEnv = getEnv("VAULT_PASSCODE_HASH");
+  if (fromEnv) {
+    for (const part of fromEnv.split(/[\r\n;]+/)) {
+      const line = part.trim();
+      if (line && !line.startsWith("#")) lines.push(line);
+    }
   }
-  return raw
-    .split(/[\r\n]+/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
+
+  try {
+    const raw = fs.readFileSync(getPasscodeFile(), "utf8");
+    for (const part of raw.split(/[\r\n]+/)) {
+      const line = part.trim();
+      if (line && !line.startsWith("#")) lines.push(line);
+    }
+  } catch {
+    // A missing passcode file is fine when VAULT_PASSCODE_HASH is configured.
+  }
+
+  return [...new Set(lines)];
 }
 
 /** Public configuration state. Never includes hashes, keys, paths, or file contents. */
@@ -401,12 +426,9 @@ function verifyVaultPassphrase(password) {
 function pruneLoginFailures(now) {
   if (loginFailures.size <= LOGIN_MAX_BUCKETS) return;
   for (const [key, bucket] of loginFailures) {
-    if (
-      (!bucket.lockUntil && now - bucket.firstAt > LOGIN_WINDOW_MS) ||
-      (bucket.lockUntil > 0 && bucket.lockUntil <= now)
-    ) {
-      loginFailures.delete(key);
-    }
+    const lockExpired = bucket.lockUntil > 0 && bucket.lockUntil <= now;
+    const stale = now - bucket.lastFailureAt > LOGIN_LEVEL_DECAY_MS;
+    if (lockExpired && stale) loginFailures.delete(key);
   }
   if (loginFailures.size > LOGIN_MAX_BUCKETS) {
     const oldest = loginFailures.keys().next().value;
@@ -418,7 +440,7 @@ function getLoginBucket(clientIp, now) {
   const bucket = loginFailures.get(clientIp);
   if (!bucket) return null;
   if (bucket.lockUntil > now) return bucket;
-  if (now - bucket.firstAt > LOGIN_WINDOW_MS) {
+  if (now - bucket.lastFailureAt > LOGIN_LEVEL_DECAY_MS) {
     loginFailures.delete(clientIp);
     return null;
   }
@@ -427,17 +449,17 @@ function getLoginBucket(clientIp, now) {
 
 function recordLoginFailure(clientIp, now) {
   pruneLoginFailures(now);
-  let bucket = getLoginBucket(clientIp, now) || {
-    count: 0,
-    firstAt: now,
-    lockUntil: 0,
-  };
-  if (now - bucket.firstAt > LOGIN_WINDOW_MS) {
-    bucket = { count: 0, firstAt: now, lockUntil: 0 };
-  }
-  bucket.count += 1;
-  if (bucket.count >= LOGIN_MAX_FAILURES) {
-    bucket = { count: 0, firstAt: now, lockUntil: now + LOGIN_LOCK_MS };
+  let bucket = loginFailures.get(clientIp);
+  if (bucket && now - bucket.lastFailureAt > LOGIN_LEVEL_DECAY_MS) bucket = null;
+  if (!bucket) bucket = { failures: 0, level: 0, lockUntil: 0, lastFailureAt: now };
+
+  bucket.failures += 1;
+  bucket.lastFailureAt = now;
+  if (bucket.failures >= LOGIN_MAX_FAILURES) {
+    const level = Math.min(bucket.level + 1, LOGIN_LOCK_STEPS_MS.length);
+    bucket.level = level;
+    bucket.failures = 0;
+    bucket.lockUntil = now + LOGIN_LOCK_STEPS_MS[level - 1];
   }
   loginFailures.set(clientIp, bucket);
   return bucket;
@@ -491,12 +513,10 @@ export async function handleAuthRequest({
   if (verb === "GET" || verb === "HEAD") {
     const action = String(query?.action || "status").toLowerCase();
     if (action === "status") {
+      // Only a boolean is exposed. Which secret is missing stays server-side so the
+      // public endpoint cannot be used to fingerprint deployment configuration.
       const config = inspectConfiguration();
-      return jsonResult(200, {
-        ok: true,
-        configured: config.configured,
-        reason: config.reason,
-      });
+      return jsonResult(200, { ok: true, configured: config.configured });
     }
     if (action === "session") {
       return jsonResult(200, { ok: isSessionValid(headers) });
@@ -629,6 +649,93 @@ function resolveVaultFile(folder, relativePath) {
   }
 }
 
+/* --------------------------- Encryption at rest (optional) ---------------- */
+
+/**
+ * Derives the 32-byte file key from VAULT_DATA_KEY. Returns null when the variable is
+ * missing or too short so sealed files fail closed instead of being served as garbage.
+ */
+export function getVaultDataKey() {
+  const raw = getEnv("VAULT_DATA_KEY");
+  if (!raw || raw.length < 32) return null;
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(raw, "utf8"),
+      Buffer.from("chatvault/data/v1", "utf8"),
+      Buffer.from("sealed vault files", "utf8"),
+      32
+    )
+  );
+}
+
+export function isSealedBuffer(buffer) {
+  return (
+    Buffer.isBuffer(buffer) &&
+    buffer.length > SEALED_PREFIX.length + SEALED_IV_BYTES + SEALED_TAG_BYTES &&
+    buffer.subarray(0, SEALED_PREFIX.length).equals(SEALED_PREFIX)
+  );
+}
+
+/** AES-256-GCM seals a single vault file. Format: "CVSEAL1:" + base64(iv | ciphertext | tag). */
+export function sealBuffer(plain, key) {
+  if (!Buffer.isBuffer(plain) || !Buffer.isBuffer(key) || key.length !== 32) {
+    throw new Error("sealBuffer needs a buffer and a 32-byte key.");
+  }
+  const iv = randomBytes(SEALED_IV_BYTES);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const packed = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]).toString("base64");
+  return Buffer.concat([SEALED_PREFIX, Buffer.from(packed, "utf8")]);
+}
+
+export function openSealedBuffer(buffer, key) {
+  const packed = Buffer.from(
+    buffer.subarray(SEALED_PREFIX.length).toString("utf8").trim(),
+    "base64"
+  );
+  if (packed.length < SEALED_IV_BYTES + SEALED_TAG_BYTES) {
+    throw new Error("Sealed payload is too short.");
+  }
+  const iv = packed.subarray(0, SEALED_IV_BYTES);
+  const ciphertext = packed.subarray(SEALED_IV_BYTES, packed.length - SEALED_TAG_BYTES);
+  const tag = packed.subarray(packed.length - SEALED_TAG_BYTES);
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
+function vaultKeyError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+/** Reads a vault file, transparently opening it if it is sealed. Plaintext stays supported. */
+export function readVaultFileBytes(realPath) {
+  const raw = fs.readFileSync(realPath);
+  if (!isSealedBuffer(raw)) return raw;
+  const key = getVaultDataKey();
+  if (!key) {
+    throw vaultKeyError("VAULT_KEY", "Vault data key is missing or too short.");
+  }
+  try {
+    return openSealedBuffer(raw, key);
+  } catch {
+    throw vaultKeyError("VAULT_UNREADABLE", "Sealed vault file could not be opened.");
+  }
+}
+
+function vaultReadErrorResult(error) {
+  if (error && error.code === "VAULT_KEY") {
+    return jsonResult(503, {
+      ok: false,
+      error: "Vault data encryption key is not configured on this server.",
+    });
+  }
+  return jsonResult(500, { ok: false, error: "Vault resource is unavailable." });
+}
+
 function serveJsonResource(folder, file) {
   if (typeof file !== "string" || !JSON_FILE_PATTERN.test(file)) {
     return jsonResult(404, { ok: false, error: "Not found." });
@@ -636,10 +743,10 @@ function serveJsonResource(folder, file) {
   const resolved = resolveVaultFile(folder, file);
   if (!resolved) return jsonResult(404, { ok: false, error: "Not found." });
   try {
-    const parsed = JSON.parse(fs.readFileSync(resolved.real, "utf8"));
+    const parsed = JSON.parse(readVaultFileBytes(resolved.real).toString("utf8"));
     return jsonResult(200, parsed);
-  } catch {
-    return jsonResult(500, { ok: false, error: "Vault resource is unavailable." });
+  } catch (error) {
+    return vaultReadErrorResult(error);
   }
 }
 
@@ -688,47 +795,79 @@ function serveMedia(folder, relativePath, rangeHeader) {
   const resolved = resolveVaultFile(folder, relativePath);
   if (!resolved) return jsonResult(404, { ok: false, error: "Not found." });
 
-  const { real, stats } = resolved;
+  const { real } = resolved;
   const extension = path.extname(real).toLowerCase();
   const contentType = MEDIA_TYPES[extension];
   if (!contentType) return jsonResult(404, { ok: false, error: "Not found." });
 
-  const range = parseByteRange(rangeHeader, stats.size);
-  if (range.unsatisfiable) {
-    return {
-      status: 416,
-      headers: {
-        ...API_SECURITY_HEADERS,
-        "Content-Type": "application/json; charset=utf-8",
-        "Content-Range": `bytes */${stats.size}`,
-      },
-      body: Buffer.from(JSON.stringify({ ok: false, error: "Range not satisfiable." }), "utf8"),
-    };
+  let descriptor;
+  try {
+    descriptor = fs.openSync(real, "r");
+  } catch {
+    return jsonResult(404, { ok: false, error: "Not found." });
   }
 
-  const length = range.end >= range.start ? range.end - range.start + 1 : 0;
-  let body = Buffer.alloc(0);
-  if (length > 0) {
-    body = Buffer.alloc(length);
-    const descriptor = fs.openSync(real, "r");
-    try {
-      fs.readSync(descriptor, body, 0, length, range.start);
-    } finally {
-      fs.closeSync(descriptor);
+  try {
+    const fileSize = fs.fstatSync(descriptor).size;
+    const head = Buffer.alloc(SEALED_PREFIX.length);
+    const headRead = fs.readSync(descriptor, head, 0, head.length, 0);
+    const sealed = headRead === head.length && head.equals(SEALED_PREFIX);
+
+    let wholeBytes = null;
+    let size = fileSize;
+    if (sealed) {
+      const key = getVaultDataKey();
+      if (!key) {
+        return jsonResult(503, {
+          ok: false,
+          error: "Vault data encryption key is not configured on this server.",
+        });
+      }
+      try {
+        wholeBytes = openSealedBuffer(fs.readFileSync(real), key);
+      } catch {
+        return jsonResult(500, { ok: false, error: "Vault resource is unavailable." });
+      }
+      size = wholeBytes.length;
     }
-  }
 
-  const headers = {
-    ...API_SECURITY_HEADERS,
-    "Content-Type": contentType,
-    "Content-Length": String(length),
-    "Content-Disposition": "inline",
-    "Accept-Ranges": "bytes",
-    ...(range.partial
-      ? { "Content-Range": `bytes ${range.start}-${range.end}/${stats.size}` }
-      : {}),
-  };
-  return { status: range.partial ? 206 : 200, headers, body };
+    const range = parseByteRange(rangeHeader, size);
+    if (range.unsatisfiable) {
+      return {
+        status: 416,
+        headers: {
+          ...API_SECURITY_HEADERS,
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Range": `bytes */${size}`,
+        },
+        body: Buffer.from(JSON.stringify({ ok: false, error: "Range not satisfiable." }), "utf8"),
+      };
+    }
+
+    const length = range.end >= range.start ? range.end - range.start + 1 : 0;
+    let body = Buffer.alloc(0);
+    if (length > 0) {
+      if (wholeBytes) {
+        body = wholeBytes.subarray(range.start, range.end + 1);
+      } else {
+        // Plaintext media keeps the low-memory range read instead of loading the file.
+        body = Buffer.alloc(length);
+        fs.readSync(descriptor, body, 0, length, range.start);
+      }
+    }
+
+    const headers = {
+      ...API_SECURITY_HEADERS,
+      "Content-Type": contentType,
+      "Content-Length": String(length),
+      "Content-Disposition": "inline",
+      "Accept-Ranges": "bytes",
+      ...(range.partial ? { "Content-Range": `bytes ${range.start}-${range.end}/${size}` } : {}),
+    };
+    return { status: range.partial ? 206 : 200, headers, body };
+  } finally {
+    fs.closeSync(descriptor);
+  }
 }
 
 export function handleVaultRequest({ method = "GET", query = {}, headers = {} } = {}) {
