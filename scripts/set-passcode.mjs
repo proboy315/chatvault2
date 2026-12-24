@@ -22,17 +22,20 @@ const MIN_LENGTH = 12;
 const MAX_LENGTH = 256;
 
 function usage() {
-  console.log(`Usage: npm run passcode:set [-- --file <path>] [--stdin]
+  console.log(`Usage: npm run passcode:set [-- --file <path>] [--stdin] [--print]
 
 Writes a salted scrypt hash to data/passcode.txt (mode 600).
 Interactive mode asks for the passphrase twice without echoing it.
 --stdin reads one line from standard input (for scripted deployment setup).
---file overrides the destination passcode file.`);
+--file  overrides the destination passcode file.
+--print prints only the hash line to stdout and writes no file. Use it to copy the value
+        into VAULT_PASSCODE_HASH (recommended for Vercel: the hash then never enters Git).`);
 }
 
 function parseArgs(argv) {
   let file = null;
   let fromStdin = false;
+  let print = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") {
@@ -44,6 +47,8 @@ function parseArgs(argv) {
       if (!file) throw new Error("--file needs a path");
     } else if (arg === "--stdin") {
       fromStdin = true;
+    } else if (arg === "--print") {
+      print = true;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -51,6 +56,7 @@ function parseArgs(argv) {
   return {
     file: file ? path.resolve(process.cwd(), file) : path.resolve(process.cwd(), "data", "passcode.txt"),
     fromStdin,
+    print,
   };
 }
 
@@ -173,6 +179,12 @@ async function main() {
     salt.toString("base64"),
     derived.toString("base64"),
   ].join("$");
+
+  if (options.print) {
+    // Only the hash line goes to stdout so it can be pasted into a secret manager.
+    console.log(record);
+    return;
+  }
 
   const destination = options.file;
   const directory = path.dirname(destination);
