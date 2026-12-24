@@ -23,19 +23,8 @@ interface LockScreenProps {
 
 type ServiceState = "checking" | "ready" | "not-configured" | "unavailable";
 
-const SETUP_HINTS: Record<string, string> = {
-  no_passcode: "No passphrase hash has been installed on the server yet.",
-  legacy_key_missing:
-    "A legacy passcode record was found, but the KEY needed to verify it is not configured.",
-  session_secret_missing:
-    "SESSION_SECRET is not configured, so secure sessions cannot be created.",
-  weak_session_secret:
-    "SESSION_SECRET is too short. Use a random value of at least 32 characters.",
-};
-
 export default function LockScreen({ onUnlock }: LockScreenProps) {
   const [service, setService] = useState<ServiceState>("checking");
-  const [reason, setReason] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,16 +54,9 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
       const data = await res.json();
       if (!mountedRef.current) return;
       if (data?.ok !== true) throw new Error("service unavailable");
-      if (data?.configured === true) {
-        setReason("");
-        setService("ready");
-      } else {
-        setReason(typeof data?.reason === "string" ? data.reason : "");
-        setService("not-configured");
-      }
+      setService(data?.configured === true ? "ready" : "not-configured");
     } catch {
       if (!mountedRef.current) return;
-      setReason("");
       setService("unavailable");
     }
   }, []);
@@ -175,7 +157,7 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
             <span>Our Secret Vault</span>
           </div>
 
-          <p className="lock-eyebrow">AmnaShahan · A private archive for two</p>
+          <p className="lock-eyebrow">A private archive for two</p>
           <h1 id="lock-headline" className="lock-headline">
             Some stories are meant for <em>two.</em>
           </h1>
@@ -309,15 +291,23 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
                   <ShieldAlert size={16} aria-hidden="true" />
                   Owner setup is incomplete
                 </div>
-                <p>{SETUP_HINTS[reason] || "This vault has not been configured yet."}</p>
-                <p>From the project root, run:</p>
-                <pre className="lock-code">
-                  <code>npm run passcode:set</code>
-                </pre>
                 <p>
-                  Then set <code>SESSION_SECRET</code> in <code>.env.local</code> and restart
-                  the secured server. Nothing is exposed while setup is incomplete.
+                  The server has no usable vault passphrase yet, so the vault stays locked for
+                  everyone.
                 </p>
+                <p>
+                  1. Set <code>SESSION_SECRET</code> (32+ random characters).
+                  <br />
+                  2. Run the command below and store the printed hash in{" "}
+                  <code>VAULT_PASSCODE_HASH</code> (Vercel environment variable) or in the
+                  server&apos;s <code>data/passcode.txt</code>.
+                  <br />
+                  3. Restart the server or redeploy.
+                </p>
+                <pre className="lock-code">
+                  <code>npm run passcode:set -- --print</code>
+                </pre>
+                <p>Nothing is exposed while setup is incomplete.</p>
               </div>
             )}
 
