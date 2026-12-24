@@ -1,0 +1,29 @@
+# This is a private vault. It is intentionally not indexable, crawlable, or available
+# to answer engines / LLM crawlers.
+#
+# - Every response carries X-Robots-Tag: noindex, nofollow, noarchive
+# - The HTML keeps <meta name="robots" content="noindex, nofollow">
+# - No sitemap is published on purpose (there are no public indexable pages)
+User-agent: *
+Disallow: /
+
+User-agent: GPTBot
+Disallow: /
+
+User-agent: OAI-SearchBot
+Disallow: /
+
+User-agent: ChatGPT-User
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: PerplexityBot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
