@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from "react";
 import { Message, AppSettings, Story } from "./types";
 import {
   SecureStorage,
@@ -11,15 +11,17 @@ import {
   buildVaultMediaUrl,
 } from "./utils/api";
 import ChatView from "./components/ChatView";
-import MediaGallery from "./components/MediaGallery";
-import Statistics from "./components/Statistics";
-import StoryViewer from "./components/StoryViewer";
-import SettingsModal from "./components/SettingsModal";
-import CustomVideoPlayer from "./components/CustomVideoPlayer";
-import ProfileModal from "./components/ProfileModal";
-import LoveMusicPlayer from "./components/LoveMusicPlayer";
-import LoveMilestones from "./components/LoveMilestones";
-import AILoveOracle from "./components/AILoveOracle";
+import ChatRecorder from "./components/ChatRecorder";
+import { Film } from "lucide-react";
+const MediaGallery = lazy(() => import("./components/MediaGallery"));
+const Statistics = lazy(() => import("./components/Statistics"));
+const StoryViewer = lazy(() => import("./components/StoryViewer"));
+const SettingsModal = lazy(() => import("./components/SettingsModal"));
+const CustomVideoPlayer = lazy(() => import("./components/CustomVideoPlayer"));
+const ProfileModal = lazy(() => import("./components/ProfileModal"));
+const LoveMusicPlayer = lazy(() => import("./components/LoveMusicPlayer"));
+const LoveMilestones = lazy(() => import("./components/LoveMilestones"));
+const AILoveOracle = lazy(() => import("./components/AILoveOracle"));
 import { motion, AnimatePresence } from "motion/react";
 import {
   Heart,
@@ -60,6 +62,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   hideButtons: false,
 };
 
+/** The studio look ships two surfaces: Studio Paper (default) and Studio Ink (dark). */
+const normalizeTheme = (theme?: string): string => (theme === "midnight" ? "midnight" : "pink");
+
 const normalizeMediaUri = (uri: string, activeFolder: string = "data"): string => {
   return buildVaultMediaUrl(uri, activeFolder);
 };
@@ -72,6 +77,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
   const [participants, setParticipants] = useState<string[]>([]);
   const [stories, setStories] = useState<Story[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadInfo, setLoadInfo] = useState<{ count: number; ms: number } | null>(null);
   const [loadingProgress, setLoadingProgress] = useState(0);
 
   // Nav View
@@ -87,23 +93,30 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
   const [showSearchBar, setShowSearchBar] = useState(false);
 
   // High performance search refs & precomputed index
-  const searchIndexRef = useRef<{ idx: number; text: string }[]>([]);
+  const searchIndexRef = useRef<{ idx: number; text: string }[] | null>(null);
   const searchDebounceRef = useRef<number | null>(null);
 
+  // Building the search index is deferred until the first search, so opening a
+  // large conversation never pays for lower-cased text nobody asked for.
   useEffect(() => {
-    if (!messages || messages.length === 0) {
-      searchIndexRef.current = [];
-      return;
-    }
-    searchIndexRef.current = messages.map((m, idx) => ({
+    searchIndexRef.current = null;
+  }, [messages]);
+
+  const ensureSearchIndex = () => {
+    const existing = searchIndexRef.current;
+    if (existing && existing.length === messages.length) return existing;
+    const index = messages.map((m, idx) => ({
       idx,
       text: `${m.sender_name || ""} ${m.content || ""} ${m.share?.share_text || ""} ${m.share?.link || ""}`.toLowerCase(),
     }));
-  }, [messages]);
+    searchIndexRef.current = index;
+    return index;
+  };
 
   // Modals
   const [showSettings, setShowSettings] = useState(false);
   const [showAILoveOracle, setShowAILoveOracle] = useState(false);
+  const [showRecorder, setShowRecorder] = useState(false);
   const [showStoryPlayer, setShowStoryPlayer] = useState(false);
   const [storyInitialIdx, setStoryInitialIdx] = useState(0);
 
@@ -281,7 +294,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
       const stored = await SecureStorage.get("vault_settings");
       if (stored) {
         const parsed = JSON.parse(stored) as AppSettings;
-        setSettings(parsed);
+        setSettings({ ...parsed, theme: normalizeTheme(parsed.theme) });
       }
     } catch {
       // Fall back to defaults
@@ -299,6 +312,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
   const loadInitialFolderMessages = async (folder: "data" | "data1" | "data2" | "tiktok" = activeFolder) => {
     setLoading(true);
     setLoadingProgress(0);
+    const loadStartedAt = performance.now();
     
     let loadedMessages: Message[] = [];
     const uniqueParticipants = new Set<string>();
@@ -347,7 +361,8 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
             );
             if (res.ok) {
               const parsed = await res.json();
-              const cleanParsed = fixDoubleEncodedUTF8(parsed);
+              // The server already repaired mojibake and sorted/deduped the export.
+              const cleanParsed = parsed;
               consecutiveFailures = 0;
 
               if (cleanParsed.participants) {
@@ -381,6 +396,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
         });
 
         setMessages(filtered);
+        setLoadInfo({ count: filtered.length, ms: Math.round(performance.now() - loadStartedAt) });
         const partsArray = Array.from(uniqueParticipants);
         setParticipants(partsArray);
 
@@ -407,6 +423,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
           }
         ];
         setMessages(sampleMsgs);
+        setLoadInfo(null);
         setParticipants(["shahan_ki_amna", "amna_ka_shahan"]);
       }
     } catch (err) {
@@ -434,36 +451,6 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
     }
   };
 
-  const fixDoubleEncodedUTF8 = (obj: any): any => {
-    if (typeof obj === "string") {
-      // Repair only strings that look like UTF-8 bytes mis-decoded as Latin-1
-      // (for example "Ã©" -> "é"). Genuine emoji and accented text are returned
-      // untouched. The previous implementation rebuilt non-ASCII characters and
-      // UTF-16 surrogates individually, which replaced every emoji with "�".
-      if (!/[\u00C2-\u00F4][\u0080-\u00BF]/.test(obj)) return obj;
-      const bytes = new Uint8Array(obj.length);
-      for (let i = 0; i < obj.length; i += 1) {
-        const code = obj.charCodeAt(i);
-        if (code > 0xff) return obj;
-        bytes[i] = code;
-      }
-      try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      } catch {
-        return obj;
-      }
-    }
-    if (Array.isArray(obj)) return obj.map(fixDoubleEncodedUTF8);
-    if (obj && typeof obj === "object") {
-      const result: any = {};
-      for (const [key, value] of Object.entries(obj)) {
-        result[key] = fixDoubleEncodedUTF8(value);
-      }
-      return result;
-    }
-    return obj;
-  };
-
   const mapName = (name: string, folder: string = activeFolder): string => {
     const lookup = (name || "").toLowerCase().trim();
     if (folder === "data") {
@@ -481,8 +468,9 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
   };
 
   const handleUpdateSettings = async (newSettings: AppSettings) => {
-    setSettings(newSettings);
-    await SecureStorage.set("vault_settings", JSON.stringify(newSettings));
+    const cleanSettings = { ...newSettings, theme: normalizeTheme(newSettings.theme) };
+    setSettings(cleanSettings);
+    await SecureStorage.set("vault_settings", JSON.stringify(cleanSettings));
   };
 
   const handleLogout = async () => {
@@ -577,26 +565,11 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
     // Blazing fast non-blocking search using pre-lowercased index
     setTimeout(() => {
       const lower = trimmed.toLowerCase();
-      const indexList = searchIndexRef.current;
+      const indexList = ensureSearchIndex();
       const matches: number[] = [];
 
-      if (indexList.length === messages.length && indexList.length > 0) {
-        const len = indexList.length;
-        for (let i = 0; i < len; i++) {
-          if (indexList[i].text.includes(lower)) {
-            matches.push(indexList[i].idx);
-          }
-        }
-      } else {
-        messages.forEach((m, idx) => {
-          if (
-            (m.content && m.content.toLowerCase().includes(lower)) ||
-            (m.sender_name && m.sender_name.toLowerCase().includes(lower)) ||
-            (m.share?.share_text && m.share.share_text.toLowerCase().includes(lower))
-          ) {
-            matches.push(idx);
-          }
-        });
+      for (let i = 0; i < indexList.length; i += 1) {
+        if (indexList[i].text.includes(lower)) matches.push(indexList[i].idx);
       }
 
       setSearchMatches(matches);
@@ -883,11 +856,12 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
   };
 
   return (
-    <div className={`relative flex flex-col w-full h-dvh overflow-hidden text-[var(--text-main)] ${
+    <div className={`vault-app relative flex flex-col w-full h-dvh overflow-hidden text-[var(--text-main)] ${
       settings.wallpaper === "hearts" ? "bg-hearts" : settings.wallpaper === "sparkles" ? "bg-sparkles" : ""
     }`}
     style={{ background: "var(--bg-gradient)" }}
     >
+      <div className="pb-grain" aria-hidden="true" />
       <a
         href="#vault-main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[10000] focus:rounded-full focus:bg-[var(--accent-color)] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white"
@@ -898,7 +872,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
 
       {/* Confetti */}
       {confettiHearts.length > 0 && (
-        <div className="fixed inset-0 pointer-events-none overflow-hidden z-[9999] select-none">
+        <div className="pb-confetti fixed inset-0 pointer-events-none overflow-hidden z-[9999] select-none">
           {confettiHearts.map((heart) => (
             <div
               key={heart.id}
@@ -948,7 +922,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
       <div className="absolute bottom-10 right-10 w-64 h-64 rounded-full bg-[var(--accent-color)]/5 blur-3xl pointer-events-none select-none z-0" />
 
       {unlocked && (
-        <div className="w-full max-w-lg mx-auto h-full flex flex-col bg-[var(--panel-bg)] backdrop-blur-3xl shadow-2xl relative border-x border-[var(--border-color)] z-10 transition-all">
+        <div className="vault-shell w-full max-w-lg mx-auto h-full flex flex-col bg-[var(--panel-bg)] backdrop-blur-3xl shadow-2xl relative border-x border-[var(--border-color)] z-10 transition-all">
           {showChatSelector ? (
             <div className="flex-1 flex flex-col justify-center p-6 text-center select-none overflow-y-auto max-h-full">
               <div className="neumorph-card bg-[var(--panel-bg)] p-6 sm:p-8 rounded-3xl border border-[var(--border-color)] shadow-xl space-y-6 max-h-[85vh] overflow-y-auto w-full animate-fadeIn">
@@ -1086,14 +1060,30 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
                 title="View our profile details"
               >
                 <h2 className="text-sm font-serif font-extrabold text-[var(--text-main)] flex items-center gap-1">
-                  {getChatDisplayName()}
+                    {getChatDisplayName()}
                   <Sparkles className="w-3.5 h-3.5 text-[var(--accent-color)] animate-pulse" />
                 </h2>
+                <p className="vault-loadinfo">
+                  {messages.length.toLocaleString()} messages
+                  {loadInfo ? ` · loaded in ${loadInfo.ms} ms` : ""}
+                </p>
               </div>
             </div>
 
             {/* Top Right: Search Icon + Settings */}
             <div className="flex items-center gap-1.5">
+              {/* Studio recorder */}
+              <button
+                type="button"
+                onClick={() => setShowRecorder(true)}
+                disabled={messages.length === 0}
+                aria-label="Open studio recorder"
+                title="Studio — record a scrolling video of this chat"
+                className="w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer neumorph-btn text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Film className="w-4 h-4" />
+              </button>
+
               {/* Search Icon */}
               <button
                 onClick={toggleSearchBar}
@@ -1297,7 +1287,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
             )}
 
             {activeView === "media" && (
-              <MediaGallery
+              <Suspense fallback={<div className="p-8 text-center text-xs text-[var(--text-muted)]">Opening…</div>}><MediaGallery
                 messages={messages}
                 onOpenMedia={(src, type) => {
                   setCurrentMediaSet({
@@ -1315,11 +1305,11 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
                   });
                 }}
                 activeFolder={activeFolder}
-              />
+              /></Suspense>
             )}
 
             {activeView === "stats" && (
-              <Statistics messages={messages} currentUser={settings.currentUser} />
+              <Suspense fallback={<div className="p-8 text-center text-xs text-[var(--text-muted)]">Opening…</div>}><Statistics messages={messages} currentUser={settings.currentUser} /></Suspense>
             )}
 
             {activeView === "milestones" && (
@@ -1333,8 +1323,8 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
                   </p>
                 </div>
                 
-                <LoveMusicPlayer />
-                <LoveMilestones />
+                <Suspense fallback={<div className="p-8 text-center text-xs text-[var(--text-muted)]">Opening…</div>}><LoveMusicPlayer /></Suspense>
+                <Suspense fallback={<div className="p-8 text-center text-xs text-[var(--text-muted)]">Opening…</div>}><LoveMilestones /></Suspense>
               </div>
             )}
 
@@ -1449,7 +1439,7 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
       )}
 
       {/* Settings Modal */}
-      <SettingsModal
+      <Suspense fallback={null}><SettingsModal
         isOpen={showSettings}
         onClose={() => setShowSettings(false)}
         settings={settings}
@@ -1460,17 +1450,17 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
         onUploadBgMusic={handleUploadBgMusic}
         onLogout={handleLogout}
         onTriggerConfetti={triggerConfettiRain}
-      />
+      /></Suspense>
 
-      <StoryViewer
+      <Suspense fallback={null}><StoryViewer
         stories={stories}
         isOpen={showStoryPlayer}
         onClose={() => setShowStoryPlayer(false)}
         initialIndex={storyInitialIdx}
         activeFolder={activeFolder}
-      />
+      /></Suspense>
 
-      <ProfileModal
+      <Suspense fallback={null}><ProfileModal
         isOpen={showProfileModal}
         onClose={() => setShowProfileModal(false)}
         onViewStories={() => {
@@ -1478,12 +1468,23 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
           setShowStoryPlayer(true);
         }}
         hasStories={stories.length > 0}
-      />
+      /></Suspense>
 
-      <AILoveOracle
+      <Suspense fallback={null}><AILoveOracle
         isOpen={showAILoveOracle}
         onClose={() => setShowAILoveOracle(false)}
-      />
+      /></Suspense>
+
+      {showRecorder && (
+        <ChatRecorder
+          open={showRecorder}
+          onClose={() => setShowRecorder(false)}
+          messages={messages}
+          currentUser={settings.currentUser}
+          activeFolder={activeFolder}
+          chatName={getChatDisplayName()}
+        />
+      )}
 
       {/* Global Media Viewer */}
       {currentMediaSet && currentMediaSet.mediaArray.length > 0 && (() => {
@@ -1638,10 +1639,10 @@ export default function VaultApp({ onLock }: { onLock?: () => void }) {
                     }}
                   >
                     {currentItem.type === "video" ? (
-                      <CustomVideoPlayer
+                      <Suspense fallback={null}><CustomVideoPlayer
                         src={currentItem.uri}
                         onEnded={() => navigateMediaSet(1)}
-                      />
+                      /></Suspense>
                     ) : (
                       <img
                         src={currentItem.uri}
