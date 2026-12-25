@@ -34,14 +34,8 @@ interface SettingsModalProps {
 }
 
 const THEME_OPTIONS = [
-  { id: "pink", name: "Pink Aura", color: "#f06292" },
-  { id: "rosegold", name: "Rose Gold", color: "#b76e79" },
-  { id: "lavender", name: "Lavender Glow", color: "#9c7cf4" },
-  { id: "midnight", name: "Midnight Void", color: "#4b4b6b" },
-  { id: "sunset", name: "Sunset Kiss", color: "#f97316" },
-  { id: "forest", name: "Forest Canopy", color: "#10b981" },
-  { id: "ocean", name: "Ocean Deep", color: "#0ea5e9" },
-  { id: "blush", name: "Cheek Blush", color: "#f472b6" },
+  { id: "pink", name: "Studio Paper", color: "#faf9f6", ink: "#161616" },
+  { id: "midnight", name: "Studio Ink", color: "#161616", ink: "#f4f1ec" },
 ] as const;
 
 export default function SettingsModal({
@@ -113,6 +107,8 @@ export default function SettingsModal({
           </div>
           <button
             onClick={onClose}
+              type="button"
+              aria-label="Close settings"
             className="p-1 rounded-full hover:bg-black/5 text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -123,22 +119,24 @@ export default function SettingsModal({
           {/* Section: Themes */}
           <div className="space-y-2">
             <label className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1">
-              🎨 Aura Color Theme
+              Theme
             </label>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {THEME_OPTIONS.map((opt) => (
-                <div
+                <button
                   key={opt.id}
+                  type="button"
                   onClick={() => setActiveTheme(opt.id)}
-                  style={{ backgroundColor: opt.color }}
-                  className={`py-3.5 px-1 rounded-xl cursor-pointer text-center text-[10px] font-bold text-white shadow-sm border-2 transition-all hover:scale-[1.03] ${
+                  aria-pressed={activeTheme === opt.id}
+                  style={{ backgroundColor: opt.color, color: opt.ink }}
+                  className={`rounded-xl border px-2 py-3 text-center text-[11px] font-bold transition-all hover:-translate-y-0.5 ${
                     activeTheme === opt.id
-                      ? "border-[var(--accent-color)] ring-2 ring-[var(--accent-color)]/20 scale-105"
-                      : "border-transparent"
+                      ? "border-[var(--accent-color)] ring-2 ring-[var(--accent-color)]/20"
+                      : "border-[var(--border-color)]"
                   }`}
                 >
-                  {opt.id === "midnight" ? "Dark" : opt.name.split(" ")[0]}
-                </div>
+                  {opt.name}
+                </button>
               ))}
             </div>
           </div>
@@ -149,6 +147,7 @@ export default function SettingsModal({
               <Eye className="w-4 h-4 text-[var(--accent-color)]" /> Visual Canvas Overlay
             </label>
             <select
+                  aria-label="Visual canvas overlay"
               value={activeWallpaper}
               onChange={(e) => setActiveWallpaper(e.target.value as any)}
               className="w-full py-2.5 px-4 rounded-xl border-none neumorph-inset bg-[var(--panel-bg)] text-xs font-semibold text-[var(--text-main)] focus:outline-none"
@@ -165,6 +164,7 @@ export default function SettingsModal({
               <Type className="w-4 h-4 text-[var(--accent-color)]" /> Message Font Size
             </label>
             <select
+                  aria-label="Message text size"
               value={activeFontSize}
               onChange={(e) => setActiveFontSize(e.target.value as any)}
               className="w-full py-2.5 px-4 rounded-xl border-none neumorph-inset bg-[var(--panel-bg)] text-xs font-semibold text-[var(--text-main)] focus:outline-none"
@@ -181,6 +181,7 @@ export default function SettingsModal({
               <User className="w-4 h-4 text-[var(--accent-color)]" /> Chat Perspective
             </label>
             <select
+                  aria-label="Chat perspective"
               value={activeUser}
               onChange={(e) => setActiveUser(e.target.value)}
               className="w-full py-2.5 px-4 rounded-xl border-none neumorph-inset bg-[var(--panel-bg)] text-xs font-semibold text-[var(--text-main)] focus:outline-none"
