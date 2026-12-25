@@ -8,9 +8,7 @@ import type { FormEvent } from "react";
 import {
   Eye,
   EyeOff,
-  Heart,
   KeyRound,
-  Lock,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -22,6 +20,23 @@ interface LockScreenProps {
 }
 
 type ServiceState = "checking" | "ready" | "not-configured" | "unavailable";
+
+const STATUS_LABEL: Record<ServiceState, string> = {
+  checking: "Checking the lock",
+  ready: "Vault secured",
+  "not-configured": "Setup pending",
+  unavailable: "Service offline",
+};
+
+const TICKER_WORDS = [
+  "Private by design",
+  "Server-verified access",
+  "HTTP-only session",
+  "Noindex",
+  "No trackers",
+  "Self-hosted",
+  "Built for two",
+];
 
 export default function LockScreen({ onUnlock }: LockScreenProps) {
   const [service, setService] = useState<ServiceState>("checking");
@@ -138,83 +153,90 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
               : "Open the vault";
 
   return (
-    <main className="lock-shell">
-      <div className="lock-grain" aria-hidden="true" />
-      <div className="lock-orb lock-orb-a" aria-hidden="true" />
-      <div className="lock-orb lock-orb-b" aria-hidden="true" />
-      <div className="lock-rings" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </div>
+    <main className="pb-lock">
+      <div className="pb-grain" aria-hidden="true" />
 
-      <div className="lock-frame">
-        <section className="lock-story" aria-labelledby="lock-headline">
-          <div className="lock-brand">
-            <span className="lock-brand-mark" aria-hidden="true">
-              <Heart size={15} strokeWidth={2} />
+      <header className="pb-top">
+        <div className="pb-top-in">
+          <span className="pb-brand">
+            <span className="pb-mark" aria-hidden="true">
+              <svg viewBox="0 0 42 42" width="34" height="34" aria-hidden="true">
+                <path
+                  d="M21 36C11.6 29.4 6 24.3 6 17.6 6 12.8 9.5 9.4 14 9.4c2.6 0 5 1.2 7 3.2 2-2 4.4-3.2 7-3.2 4.5 0 8 3.4 8 8.2C36 24.3 30.4 29.4 21 36Z"
+                  fill="currentColor"
+                />
+                <circle cx="31.5" cy="9.5" r="4.2" fill="#ff591c" />
+              </svg>
             </span>
-            <span>Our Secret Vault</span>
-          </div>
+            <span className="pb-brand-word">
+              Our Secret Vault<i aria-hidden="true">.</i>
+            </span>
+          </span>
+          <span className={`pb-status pb-status-${service}`} role="status">
+            <i aria-hidden="true" />
+            {STATUS_LABEL[service]}
+          </span>
+        </div>
+      </header>
 
-          <p className="lock-eyebrow">A private archive for two</p>
-          <h1 id="lock-headline" className="lock-headline">
-            Some stories are meant for <em>two.</em>
+      <section className="pb-stage">
+        <div className="pb-copy">
+          <p className="pb-eyebrow">
+            <span aria-hidden="true">01</span>
+            <span>A private archive for two</span>
+          </p>
+          <h1 className="pb-title">
+            Some stories are meant for two<span className="pb-dot">.</span>
           </h1>
-          <p className="lock-lede">
+          <p className="pb-lead">
             A quiet room for the words, photographs and little milestones that belong to
             nobody else.
           </p>
+          <p className="pb-quote">
+            <span aria-hidden="true">“</span>Kept quietly, for always.<span aria-hidden="true">”</span>
+          </p>
 
-          <ul className="lock-trust" aria-label="How this vault is protected">
+          <ul className="pb-facts" aria-label="How this vault is protected">
             <li>
-              <ShieldCheck size={16} aria-hidden="true" />
-              Server-verified access
+              <span aria-hidden="true">01</span>
+              <b>Server-verified access</b>
+              <em>Passphrase checked on the server, never in the browser.</em>
             </li>
             <li>
-              <ShieldCheck size={16} aria-hidden="true" />
-              No public data routes
+              <span aria-hidden="true">02</span>
+              <b>No public data routes</b>
+              <em>Messages and media open only inside a live session.</em>
             </li>
             <li>
-              <ShieldCheck size={16} aria-hidden="true" />
-              Sessions expire automatically
+              <span aria-hidden="true">03</span>
+              <b>Sessions expire</b>
+              <em>Signing out or going idle locks the vault again.</em>
             </li>
           </ul>
+        </div>
 
-          <div className="lock-aside-extra" aria-hidden="true">
-            <span className="lock-monogram">A</span>
-            <span className="lock-amp">&amp;</span>
-            <span className="lock-monogram">S</span>
-            <span className="lock-aside-line" />
-            <span className="lock-aside-note">kept quietly, for always</span>
-          </div>
-        </section>
-
-        <section className="lock-panel" aria-labelledby="lock-panel-title">
-          <div className="lock-card">
-            <div className="lock-card-top">
-              <span className="lock-badge">
-                <Lock size={12} aria-hidden="true" />
-                Private entry
-              </span>
-              <span className="lock-chip">
+        <section className="pb-panel" aria-labelledby="pb-panel-title">
+          <div className="pb-card">
+            <div className="pb-card-top">
+              <span className="pb-badge">Private entry</span>
+              <span className="pb-chip">
                 <ShieldCheck size={13} aria-hidden="true" />
                 scrypt · HttpOnly session
               </span>
             </div>
 
-            <h2 id="lock-panel-title">Unlock your vault</h2>
-            <p className="lock-card-copy">
-              Enter the passphrase that only the two of you know. It travels over the
-              connection and is never saved in this browser.
+            <h2 id="pb-panel-title">Unlock your vault</h2>
+            <p className="pb-card-copy">
+              Enter the passphrase only the two of you know. It travels over the connection and
+              is never saved in this browser.
             </p>
 
-            <form onSubmit={handleSubmit} className="lock-form" noValidate>
-              <label htmlFor="vault-passphrase" className="lock-label">
+            <form onSubmit={handleSubmit} className="pb-form" noValidate>
+              <label htmlFor="vault-passphrase" className="pb-label">
                 Passphrase
               </label>
-              <div className="lock-field">
-                <KeyRound size={18} aria-hidden="true" className="lock-field-icon" />
+              <div className="pb-field">
+                <KeyRound size={17} aria-hidden="true" />
                 <input
                   ref={passwordRef}
                   id="vault-passphrase"
@@ -235,12 +257,12 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
                   disabled={disabled}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? "lock-error" : undefined}
-                  className="lock-input"
+                  className="pb-input"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((previous) => !previous)}
-                  className="lock-reveal"
+                  className="pb-reveal"
                   aria-label={showPassword ? "Hide passphrase" : "Show passphrase"}
                   aria-pressed={showPassword}
                   aria-controls="vault-passphrase"
@@ -256,8 +278,8 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
               </div>
 
               {error && (
-                <p id="lock-error" className="lock-error" role="alert">
-                  <ShieldAlert size={16} aria-hidden="true" />
+                <p id="lock-error" className="pb-error" role="alert">
+                  <ShieldAlert size={15} aria-hidden="true" />
                   <span>{error}</span>
                 </p>
               )}
@@ -265,30 +287,33 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
               <button
                 type="submit"
                 disabled={disabled || password.length === 0}
-                className="lock-submit"
+                className="pb-submit"
                 aria-busy={busy || service === "checking"}
               >
                 <span>{buttonLabel}</span>
                 {busy || service === "checking" ? (
-                  <RefreshCw size={17} aria-hidden="true" className="lock-spin" />
+                  <RefreshCw size={18} aria-hidden="true" className="animate-spin" />
                 ) : (
-                  <span className="lock-submit-arrow" aria-hidden="true">
-                    →
+                  <span className="pb-submit-arrow" aria-hidden="true">
+                    ↗
                   </span>
                 )}
               </button>
+
+              <div className="pb-form-meta">
+                <span>
+                  {lockoutSeconds > 0
+                    ? `Cooldown active · ${lockoutSeconds}s`
+                    : "Nothing is stored in this browser."}
+                </span>
+                <span>Short, server-verified sessions</span>
+              </div>
             </form>
 
-            {lockoutSeconds > 0 && (
-              <p className="lock-note" role="status" aria-live="polite">
-                For your safety, this browser is on a short cooldown ({lockoutSeconds}s).
-              </p>
-            )}
-
             {service === "not-configured" && (
-              <div className="lock-notice lock-notice-owner" role="status">
-                <div className="lock-notice-title">
-                  <ShieldAlert size={16} aria-hidden="true" />
+              <div className="pb-notice" role="status">
+                <div className="pb-notice-title">
+                  <ShieldAlert size={15} aria-hidden="true" />
                   Owner setup is incomplete
                 </div>
                 <p>
@@ -304,7 +329,7 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
                   <br />
                   3. Restart the server or redeploy.
                 </p>
-                <pre className="lock-code">
+                <pre className="pb-code">
                   <code>npm run passcode:set -- --print</code>
                 </pre>
                 <p>Nothing is exposed while setup is incomplete.</p>
@@ -312,48 +337,47 @@ export default function LockScreen({ onUnlock }: LockScreenProps) {
             )}
 
             {service === "unavailable" && (
-              <div className="lock-notice lock-notice-warn" role="status">
-                <div className="lock-notice-title">
-                  <ShieldAlert size={16} aria-hidden="true" />
+              <div className="pb-notice pb-notice-warn" role="status">
+                <div className="pb-notice-title">
+                  <ShieldAlert size={15} aria-hidden="true" />
                   Secure service unavailable
                 </div>
                 <p>
-                  This page cannot reach the secured API. A static preview cannot unlock
-                  the vault by design; run it through the server with{" "}
-                  <code>npm run dev</code> or <code>npm start</code>. No vault data is
-                  loaded until a verified session exists.
+                  This page cannot reach the secured API. A static preview cannot unlock the
+                  vault by design; run it through the server with{" "}
+                  <code>npm run dev</code> or <code>npm start</code>. No vault data is loaded
+                  until a verified session exists.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void checkService()}
-                  className="lock-retry"
-                >
-                  <RefreshCw size={14} aria-hidden="true" />
+                <button type="button" onClick={() => void checkService()} className="pb-retry">
+                  <RefreshCw size={13} aria-hidden="true" />
                   Check again
                 </button>
               </div>
             )}
 
-            {service === "checking" && (
-              <p className="lock-note" role="status" aria-live="polite">
-                Checking the lock on the server…
-              </p>
-            )}
-
-            <p className="lock-privacy">
-              No password is stored in this browser. Access is granted only for a short,
-              server-verified session; signing out clears it on the server.
+            <p className="pb-privacy">
+              Access is granted only for a short, server-verified session. Signing out clears
+              it on the server; this page never sees a stored password.
             </p>
           </div>
 
-          <p className="lock-foot">
-            Private by design
-            <span aria-hidden="true"> · </span>
-            Not indexed
-            <span aria-hidden="true"> · </span>
-            Built for two
-          </p>
+          <p className="pb-foot">Private by design · Not indexed · Built for two</p>
         </section>
+      </section>
+
+      <div className="pb-ticker" aria-hidden="true">
+        <div>
+          {[0, 1].map((copy) => (
+            <div key={copy}>
+              {TICKER_WORDS.map((word) => (
+                <span key={`${copy}-${word}`}>
+                  {word}
+                  <i>✳</i>
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
     </main>
   );
