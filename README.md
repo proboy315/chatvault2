@@ -21,7 +21,7 @@ Functions.
 | Encryption at rest | None (messages plaintext) | Optional AES-256-GCM sealing of every vault file under `VAULT_DATA_KEY` (`npm run vault:seal`) |
 | Browser “protection” | `debugger` traps, blocked shortcuts, fetch monkey-patching, console silencing | Removed. Those broke accessibility and blocked nobody |
 | Headers | Partial | CSP, HSTS, `frame-ancestors 'none'`, `nosniff`, `no-referrer`, Permissions-Policy, COOP/CORP, `X-Robots-Tag` |
-| Third parties | Google Fonts, remote portrait, remote background video (404) | Self-hosted fonts and portrait; CSS-only backdrop; CSP is `'self'` for scripts, fonts and connections |
+| Third parties | Google Fonts, remote portrait, remote background video (404) | Self-hosted fonts (Jakarta, Bebas Neue, Instrument Serif — OFL, in `static/fonts`) and portrait; CSS-only backdrop; CSP is `'self'` for scripts, fonts and connections |
 
 ### What is intentionally NOT claimed
 
@@ -169,6 +169,72 @@ Run behind HTTPS in production. The session cookie automatically uses the `__Hos
 with `Secure` when the request is HTTPS (or when `VERCEL` is set); behind a reverse proxy
 set `TRUST_PROXY=1` only if that proxy is trusted.
 
+## Look, performance and Studio (latest round)
+
+### PROBOY studio look
+
+- The interface now follows the PROBOY theme (`shahan.is-a.dev`): warm paper `#faf9f6`, solid ink
+  `#161616`, one orange `#ff591c`, hairline borders, flat cards and a 5% film grain. The old pink
+  glass themes are replaced; the portfolio's own navigation/footer and external links are not
+  copied, because this is a private vault.
+- Type: **Jakarta** for headings and body, **Bebas Neue** for sender names, numbers and the Studio
+  wordmark, **Instrument Serif** italic for the single quote. All three are self-hosted from
+  `static/fonts` with their OFL licence files; total 84 KB, no Google Fonts request.
+- Two surfaces are kept from the earlier eight themes: **Studio Paper** (default) and **Studio
+  Ink** (`data-theme="midnight"`). Saved settings from old theme ids snap to Studio Paper
+  automatically and the chat's "You / other" colouring is preserved.
+- Lock screen, vault chooser, chat, composer, settings, stats, gallery, stories and the
+  romantic modules were remapped through tokens and scoped overrides rather than rewritten; the
+  pink/rose utility names in older components now resolve to the orange accent.
+- Accessibility was re-checked with axe-core (WCAG 2 A/AA): zero violations on the lock screen,
+  vault chooser, chat (paper and dark) and Studio; Settings was missing names on its close
+  button and three selects, which are now labelled.
+
+### Performance for very large exports (12–15 MB JSON, thousands of media files)
+
+| Change | Effect |
+| --- | --- |
+| Server parses each `message_N.json` once, normalises it (repair mojibake, drop unused fields, drop invalid rows and duplicates, sort by time, strip empty media arrays) | The browser receives a clean payload and no longer walks every string. For a 14.7 MB / 26,003-message export the payload shrinks to 13.0 MB raw (fields the UI never used are gone). |
+| Server keeps an LRU of prepared responses keyed by path + mtime + size + key id (max 8 entries / 96 MB) and gzips them once | First load: **0.44 s** to parse, normalise and gzip. Cached loads: **~3 ms** for 231 KB of gzip instead of 14.7 MB. Responses carry `X-Vault-Cache` and `Vary: Accept-Encoding`. |
+| Browser chat mounts 150 rows at first and grows in 150-row batches; every row is `content-visibility: auto` | A 26,001-message conversation opens in **~1.0 s** in headless Chromium on this machine (server normalisation + transfer + first render) and moved only 150 nodes into the DOM. |
+| Search index is built lazily on the first search, not when a chat opens | Opening a huge chat no longer lower-cases every message; first search builds the index once. |
+| Generator screens (Statistics, gallery, stories, settings, profile, music player, milestones, AI report, video player) are lazy chunks | The vault entry chunk dropped from 296 kB to **203 kB** (63 kB gzip). Statistics (32 kB) and the AI report (23 kB) load only when opened. |
+| Remote video removed earlier; backdrop is pure CSS | No network wait, no third-party request. |
+
+These numbers are from a synthetic 14.7 MB / 26,003-message export on the bundled Express
+server; they are measurements, not a score guarantee. Real exports with thousands of photos add
+media transfer time, which is why media stays lazy and streamed through `/api/vault` with Range
+support.
+
+### Studio — record a scrolling video of a conversation
+
+A new **Studio** button (film icon in the chat header) opens a recorder that turns the open
+conversation into a video of the chat scrolling itself, first message to last:
+
+1. Pick a scroll speed — **Cinematic** (110 px/s), **Brisk** (280 px/s) or **Hyper** (640 px/s).
+   The panel shows the message count and an estimated duration.
+2. Choose whether to add **microphone narration** (off by default).
+3. Press **Start recording**. The browser asks which surface to capture; pick **This tab** for a
+   clean capture (or the window, if you want the video itself in frame). The page then scrolls
+   steadily; when it reaches the last message it stops on its own after a short hold. **Pause /
+   Resume** and **Stop** are available the whole time.
+4. When it finishes you get a preview, the length, size and format, and buttons for **Download**
+   (`.mp4` in Chromium, `.webm` in Firefox), **Record again** and **Close**. The filename is
+   `our-vault-<chat>-<date>.<ext>`.
+
+How it works and what it does not do:
+
+- It uses the browser's own `getDisplayMedia` + `MediaRecorder`. Nothing is uploaded; the file
+  exists only in the tab's memory until you download it.
+- **Desktop Chrome or Edge is required** for tab capture and MP4 output; Firefox records WebM.
+  Phones and tablets cannot capture a tab, so the button explains that instead of failing.
+- If the app is shown inside an embedded preview iframe, the parent page may not grant
+  display-capture, so the browser refuses; open the app in its own browser tab and try again.
+- While recording, keep the vault tab in front and avoid resizing the window. Scrolling follows
+  a fixed speed; if the browser cannot render new batches fast enough the recorder waits at the
+  bottom for them instead of cutting the video short.
+- Audio narration is optional and depends on the device having a microphone.
+
 ## Notes on the earlier security review
 
 The report against the old deployment (`assets/index-RinN_hjO.js`) found issues that are
@@ -226,6 +292,19 @@ Verified during this round (in addition to the previous round's checks):
   input, and exposes no configuration reason.
 - Live rate limiting: four wrong passphrases → 401, the fifth → 429 with `Retry-After: 900`
   and no attempt counters in the response body.
+
+Verified in the latest round:
+
+- Server timing on a 14.7 MB / 26,003-message export: cold 0.44 s, cached ~3 ms with 231 KB gzip;
+  normalisation repaired double-encoded text, kept emoji, dropped duplicates and bad rows.
+- Headless Chromium: 26,001-message chat opened in about 1.0 s; 150 rows in the DOM at first.
+- Studio recorder exercised end to end with a stub capture stream: auto-scroll ran, the recording
+  stopped itself at the last message, produced a 10-second MP4 and downloaded it (68 KB); after
+  closing, the chat remained usable. The real share-picker dialog itself is browser UI and was not
+  clicked through by automation.
+- axe-core: zero violations on lock (desktop and mobile), vault chooser, chat in both surfaces,
+  and Studio; Settings' three selects and close button were given accessible names.
+- Final build: 24 public files, no vault data or sensitive artifacts; `npm audit` clean.
 
 ## Known limitations
 
