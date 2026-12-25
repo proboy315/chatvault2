@@ -4,6 +4,7 @@ import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import "./fonts.css";
 import "./index.css";
+import "./proboy.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
