@@ -24,6 +24,12 @@ interface ChatViewProps {
   filterMatchesOnly?: boolean;
   jumpToMsgIdx?: number | null;
   onClearJumpTarget?: () => void;
+  /** Studio recorder mode: start at the oldest message and load batches eagerly. */
+  recordingMode?: boolean;
+  /** Lets an owner (the recorder) observe and drive the scroll container. */
+  externalScrollRef?: React.RefObject<HTMLDivElement | null>;
+  /** Reports how many messages are currently rendered in the scroll window. */
+  onVisibleCount?: (count: number) => void;
 }
 
 export default function ChatView({
@@ -41,6 +47,9 @@ export default function ChatView({
   filterMatchesOnly = false,
   jumpToMsgIdx = null,
   onClearJumpTarget = () => {},
+  recordingMode = false,
+  externalScrollRef,
+  onVisibleCount,
 }: ChatViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [visibleLimit, setVisibleLimit] = useState(150);
@@ -50,11 +59,11 @@ export default function ChatView({
   // AUDIO SINGLE PLAYBACK: Ref to track currently playing audio
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
 
-  // Reset when messages change
+  // Reset when messages change (recording always starts from the first message).
   useEffect(() => {
-    setInitialMode(null);
-    setVisibleLimit(150);
-  }, [messages]);
+    setInitialMode(recordingMode ? "oldest" : null);
+    setVisibleLimit(recordingMode ? 200 : 150);
+  }, [messages, recordingMode]);
 
   // Adjust scroll when mode is selected
   useEffect(() => {
@@ -187,7 +196,7 @@ export default function ChatView({
       }
     } else {
       // NORMAL MODE: Render slice based on visibleLimit
-      const mode = initialMode || "newest";
+      const mode = initialMode || (recordingMode ? "oldest" : "newest");
       const startIndex = mode === "newest"
         ? Math.max(0, messages.length - visibleLimit)
         : 0;
@@ -228,6 +237,7 @@ export default function ChatView({
     searchMatches,
     viewRangeCenter,
     jumpRadius,
+    recordingMode,
   ]);
 
   // Infinite scroll listener
@@ -247,9 +257,9 @@ export default function ChatView({
       if (!initialMode) return;
       
       if (initialMode === "oldest") {
-        if (scrollHeight - scrollTop - clientHeight < 800) {
+        if (scrollHeight - scrollTop - clientHeight < (recordingMode ? 1400 : 800)) {
           if (visibleLimit < messages.length) {
-            setVisibleLimit((prev) => Math.min(prev + 150, messages.length));
+            setVisibleLimit((prev) => Math.min(prev + (recordingMode ? 250 : 150), messages.length));
           }
         }
       } else if (initialMode === "newest") {
@@ -277,7 +287,13 @@ export default function ChatView({
         container.removeEventListener("scroll", handleScroll);
       }
     };
-  }, [messages.length, visibleLimit, initialMode]);
+  }, [messages.length, visibleLimit, initialMode, recordingMode]);
+
+  // Tell an observer (the studio recorder) how many messages are rendered.
+  useEffect(() => {
+    if (!onVisibleCount) return;
+    onVisibleCount(Math.min(visibleLimit, messages.length));
+  }, [visibleLimit, messages.length, onVisibleCount]);
 
   // Robust media URI normalizer
   const normalizeMediaUri = (uri: string): string => {
@@ -450,8 +466,11 @@ export default function ChatView({
 
       {/* Scrollable Chat Area */}
       <div
-        ref={containerRef}
-        className="flex-1 overflow-y-auto px-4 py-6 space-y-6 relative z-10"
+        ref={(node) => {
+          containerRef.current = node;
+          if (externalScrollRef) externalScrollRef.current = node;
+        }}
+        className="chat-scroll flex-1 overflow-y-auto px-4 py-6 space-y-6 relative z-10"
       >
         {messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center p-8 select-none">
@@ -463,7 +482,7 @@ export default function ChatView({
               Please make sure your Instagram export JSON files (like <code>message_1.json</code>) are placed inside the <strong><code>data/</code></strong> folder.
             </p>
           </div>
-        ) : (initialMode === null && jumpToMsgIdx === null) ? (
+        ) : (initialMode === null && jumpToMsgIdx === null && !recordingMode) ? (
           <div className="flex flex-col items-center justify-center h-full text-center p-6 select-none animate-scale">
             <TiltCard
               maxTilt={12}
@@ -504,7 +523,7 @@ export default function ChatView({
             <div key={group.date} className="space-y-4">
               {/* Date Header */}
               <div className="flex justify-center my-6 select-none">
-                <span className="px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] neumorph-inset bg-[var(--panel-bg)] border border-[var(--border-color)]">
+                <span className="chat-date px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] neumorph-inset bg-[var(--panel-bg)] border border-[var(--border-color)]">
                   {group.date}
                 </span>
               </div>
@@ -525,22 +544,22 @@ export default function ChatView({
                   <div
                     key={msgId}
                     data-index={originalIndex}
-                    className={`flex flex-col max-w-[85%] sm:max-w-[75%] ${
+                    className={`chat-row flex flex-col max-w-[85%] sm:max-w-[75%] ${
                       isSent ? "ml-auto items-end" : "mr-auto items-start"
                     }`}
                   >
                     {/* Sender Tag */}
-                    <span className="text-[10px] font-semibold text-[var(--text-muted)] mb-1 px-1.5">
+                    <span className="chat-sender text-[10px] font-semibold text-[var(--text-muted)] mb-1 px-1.5">
                       {isSent ? "You" : msg.sender_name}
                     </span>
 
                     {/* Bubble */}
                     <div
                       onDoubleClick={() => handleDoubleTap(msgId, originalIndex)}
-                      className={`relative p-3.5 rounded-2xl text-sm transition-all duration-300 shadow-sm ${
+                      className={`chat-bubble relative p-3.5 rounded-2xl text-sm transition-all duration-300 shadow-sm ${
                         isSent
-                          ? "bg-[var(--bubble-sent)] text-[var(--bubble-sent-text)] rounded-tr-none"
-                          : "bg-[var(--bubble-recv)] text-[var(--text-main)] rounded-tl-none border border-[var(--border-color)]"
+                          ? "chat-bubble-sent bg-[var(--bubble-sent)] text-[var(--bubble-sent-text)] rounded-tr-none"
+                          : "chat-bubble-recv bg-[var(--bubble-recv)] text-[var(--text-main)] rounded-tl-none border border-[var(--border-color)]"
                       } ${
                         isMatch
                           ? isActiveMatch
@@ -584,7 +603,13 @@ export default function ChatView({
                                 <img
                                   src={src}
                                   alt="Attachment"
-                                  loading="lazy"
+                                  loading={recordingMode ? "eager" : "lazy"}
+                                  decoding="async"
+                                  onError={(event) => {
+                                    // Hide an attachment the vault no longer holds instead of
+                                    // leaving a broken-image glyph in the conversation.
+                                    event.currentTarget.style.display = "none";
+                                  }}
                                   className="w-full h-full object-cover"
                                   referrerPolicy="no-referrer"
                                 />
