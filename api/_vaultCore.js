@@ -16,6 +16,7 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   createHmac,
   hkdfSync,
   pbkdf2Sync,
@@ -25,6 +26,7 @@ import {
 } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 
 const LEGACY_PREFIX = "PROBOY-TXT-V1:";
 const LEGACY_MAGIC = Buffer.from("PROBOY_STEGO_V1", "utf8");
@@ -736,15 +738,201 @@ function vaultReadErrorResult(error) {
   return jsonResult(500, { ok: false, error: "Vault resource is unavailable." });
 }
 
-function serveJsonResource(folder, file) {
+/* --------------------- JSON normalization, cache & gzip ------------------- */
+
+const MESSAGE_FILE_PATTERN = /^message_\d{1,4}\.json$/;
+const JSON_CACHE_MAX_ENTRIES = 8;
+const JSON_CACHE_MAX_BYTES = 96 * 1024 * 1024;
+/** @type {Map<string, {json: Buffer, gzip: Buffer | null, bytes: number}>} */
+const jsonCache = new Map();
+let jsonCacheBytes = 0;
+
+/**
+ * Repairs text where UTF-8 bytes were decoded as Latin-1 once ("Ã©" -> "é").
+ * Strings that do not look double-encoded (including emoji) are returned untouched.
+ */
+export function repairMojibake(value) {
+  if (typeof value !== "string" || value.length < 2) return value;
+  if (!/[\u00C2-\u00F4][\u0080-\u00BF]/.test(value)) return value;
+  const bytes = Buffer.allocUnsafe(value.length);
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code > 0xff) return value;
+    bytes[i] = code;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return value;
+  }
+}
+
+function normalizeMediaList(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const item of value) {
+    const uri = item && typeof item.uri === "string" ? repairMojibake(item.uri) : "";
+    if (uri) out.push({ uri });
+  }
+  return out;
+}
+
+/**
+ * Turns an Instagram-style export into the compact shape the app renders:
+ * fields the UI does not use are dropped, text is repaired once, duplicates and
+ * invalid rows are removed, and messages are sorted oldest -> newest. Doing this on
+ * the server means the browser only has to JSON.parse the result, and the response
+ * cache makes every later load a memory read.
+ */
+export function normalizeChatExport(parsed) {
+  const src = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  const participants = [];
+  for (const person of Array.isArray(src.participants) ? src.participants : []) {
+    const name = person && typeof person.name === "string" ? repairMojibake(person.name) : "";
+    if (name) participants.push({ name });
+  }
+
+  const rawMessages = Array.isArray(src.messages) ? src.messages : [];
+  const messages = [];
+  const seen = new Set();
+
+  for (const raw of rawMessages) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const rawTimestamp = raw.timestamp_ms ?? (typeof raw.timestamp === "number" ? raw.timestamp * 1000 : NaN);
+    const timestampMs = typeof rawTimestamp === "number" ? rawTimestamp : Number(rawTimestamp);
+    if (!Number.isFinite(timestampMs)) continue;
+
+    const senderName = typeof raw.sender_name === "string" ? repairMojibake(raw.sender_name) : "";
+    const content = typeof raw.content === "string" ? repairMojibake(raw.content) : undefined;
+    const dedupeKey = `${timestampMs}|${senderName}|${content || ""}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const message = { timestamp_ms: timestampMs, sender_name: senderName };
+    if (content !== undefined) message.content = content;
+
+    const photos = normalizeMediaList(raw.photos);
+    if (photos.length) message.photos = photos;
+    const videos = normalizeMediaList(raw.videos);
+    if (videos.length) message.videos = videos;
+    const audioFiles = normalizeMediaList(raw.audio_files);
+    if (audioFiles.length) message.audio_files = audioFiles;
+    const stickerUri = raw.sticker && typeof raw.sticker.uri === "string" ? repairMojibake(raw.sticker.uri) : "";
+    if (stickerUri) message.sticker = { uri: stickerUri };
+
+    if (raw.is_unsent === true) message.is_unsent = true;
+    if (typeof raw.call_duration === "number" && Number.isFinite(raw.call_duration)) {
+      message.call_duration = raw.call_duration;
+    }
+
+    if (raw.share && typeof raw.share === "object" && !Array.isArray(raw.share)) {
+      const share = {};
+      if (typeof raw.share.link === "string" && raw.share.link) share.link = repairMojibake(raw.share.link);
+      if (typeof raw.share.share_text === "string" && raw.share.share_text) {
+        share.share_text = repairMojibake(raw.share.share_text);
+      }
+      if (Object.keys(share).length) message.share = share;
+    }
+
+    if (Array.isArray(raw.reactions)) {
+      const reactions = [];
+      for (const reaction of raw.reactions) {
+        if (!reaction || typeof reaction !== "object") continue;
+        const emoji = typeof reaction.reaction === "string" ? repairMojibake(reaction.reaction) : "";
+        if (!emoji) continue;
+        reactions.push({
+          reaction: emoji,
+          actor: typeof reaction.actor === "string" ? repairMojibake(reaction.actor) : "",
+        });
+      }
+      if (reactions.length) message.reactions = reactions;
+    }
+
+    messages.push(message);
+  }
+
+  messages.sort((a, b) => a.timestamp_ms - b.timestamp_ms);
+
+  const payload = { messages };
+  if (participants.length) payload.participants = participants;
+  if (typeof src.title === "string" && src.title) payload.title = repairMojibake(src.title);
+  payload._meta = {
+    count: messages.length,
+    firstTimestamp: messages.length ? messages[0].timestamp_ms : null,
+    lastTimestamp: messages.length ? messages[messages.length - 1].timestamp_ms : null,
+  };
+  return payload;
+}
+
+function jsonCacheKey(resolved, variant) {
+  const dataKey = getVaultDataKey();
+  const keyId = dataKey ? createHash("sha256").update(dataKey).digest("hex").slice(0, 12) : "plain";
+  return `${resolved.real}|${resolved.stats.mtimeMs}|${resolved.stats.size}|${variant}|${keyId}`;
+}
+
+function pruneJsonCache() {
+  while (
+    jsonCache.size > JSON_CACHE_MAX_ENTRIES ||
+    (jsonCacheBytes > JSON_CACHE_MAX_BYTES && jsonCache.size > 1)
+  ) {
+    const oldestKey = jsonCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = jsonCache.get(oldestKey);
+    if (oldest) jsonCacheBytes -= oldest.bytes;
+    jsonCache.delete(oldestKey);
+  }
+}
+
+function serveJsonResource(folder, file, headers = {}) {
   if (typeof file !== "string" || !JSON_FILE_PATTERN.test(file)) {
     return jsonResult(404, { ok: false, error: "Not found." });
   }
   const resolved = resolveVaultFile(folder, file);
   if (!resolved) return jsonResult(404, { ok: false, error: "Not found." });
+
   try {
-    const parsed = JSON.parse(readVaultFileBytes(resolved.real).toString("utf8"));
-    return jsonResult(200, parsed);
+    const normalize = MESSAGE_FILE_PATTERN.test(file);
+    const cacheKey = jsonCacheKey(resolved, normalize ? "chat-v2" : "raw");
+    let entry = jsonCache.get(cacheKey);
+    let cacheHit = Boolean(entry);
+
+    if (entry) {
+      // Refresh recency so the most recently used exports survive eviction.
+      jsonCache.delete(cacheKey);
+      jsonCache.set(cacheKey, entry);
+    } else {
+      const parsed = JSON.parse(readVaultFileBytes(resolved.real).toString("utf8"));
+      const payload = normalize ? normalizeChatExport(parsed) : parsed;
+      const json = Buffer.from(JSON.stringify(payload), "utf8");
+      entry = { json, gzip: null, bytes: json.length };
+      jsonCache.set(cacheKey, entry);
+      jsonCacheBytes += json.length;
+      pruneJsonCache();
+      cacheHit = false;
+    }
+
+    const acceptEncoding = String(headers?.["accept-encoding"] || "");
+    const useGzip = entry.json.length >= 1024 && /\bgzip\b/i.test(acceptEncoding);
+    if (useGzip && !entry.gzip) {
+      entry.gzip = gzipSync(entry.json, { level: 6 });
+      entry.bytes += entry.gzip.length;
+      jsonCacheBytes += entry.gzip.length;
+      pruneJsonCache();
+    }
+
+    const body = useGzip && entry.gzip ? entry.gzip : entry.json;
+    return {
+      status: 200,
+      headers: {
+        ...API_SECURITY_HEADERS,
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": String(body.length),
+        Vary: "Accept-Encoding",
+        "X-Vault-Cache": cacheHit ? "hit" : "miss",
+        ...(useGzip ? { "Content-Encoding": "gzip" } : {}),
+      },
+      body,
+    };
   } catch (error) {
     return vaultReadErrorResult(error);
   }
@@ -883,7 +1071,7 @@ export function handleVaultRequest({ method = "GET", query = {}, headers = {} } 
   if (!folder) return jsonResult(400, { ok: false, error: "Unknown vault." });
 
   if (typeof query?.file === "string") {
-    return serveJsonResource(folder, query.file);
+    return serveJsonResource(folder, query.file, headers);
   }
   if (typeof query?.path === "string") {
     return serveMedia(folder, query.path, headers?.range);
