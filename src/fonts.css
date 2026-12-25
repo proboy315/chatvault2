@@ -1,24 +1,33 @@
-/* Self-hosted, open-source (SIL OFL) variable fonts. No third-party font requests. */
+/* Self-hosted, open-source (SIL OFL) fonts for the PROBOY studio look.
+   Files and licence texts live in static/fonts. No third-party font requests. */
 @font-face {
-  font-family: "Fraunces";
-  src: url("/fonts/fraunces-latin.woff2") format("woff2");
-  font-weight: 300 700;
+  font-family: "Jakarta";
+  src: url("/fonts/jakarta.woff2") format("woff2");
+  font-weight: 200 800;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Fraunces";
-  src: url("/fonts/fraunces-latin-italic.woff2") format("woff2");
-  font-weight: 300 700;
+  font-family: "Bebas Neue";
+  src: url("/fonts/bebas-neue.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-italic.woff2") format("woff2");
+  font-weight: 400;
   font-style: italic;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Manrope";
-  src: url("/fonts/manrope-latin.woff2") format("woff2");
-  font-weight: 400 800;
-  font-style: normal;
   font-display: swap;
 }
